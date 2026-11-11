@@ -249,7 +249,7 @@ auto PhongSurfaceRenderer::build_controls(const MeshLayerContext &layer)
     uniform.visible_when = [scalar_bound] { return !scalar_bound(); };
     layout.add_property(std::move(uniform));
     layout.add_property(float_property("Ambient", state.material.ambient_strength,
-                                      0.0f, 1.0f, 0.01f, true));
+                                      0.0f, 4.0f, 0.01f, true));
     layout.add_property(float_property("Diffuse", state.material.diffuse_strength,
                                       0.0f, 2.0f, 0.01f, true));
     layout.add_property(float_property("Specular", state.material.specular_strength,

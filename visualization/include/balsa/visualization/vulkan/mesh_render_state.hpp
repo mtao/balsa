@@ -89,20 +89,4 @@ struct MeshRenderState {
     }
 };
 
-// ── ResolvedLightState ──────────────────────────────────────────────
-//
-// World-space lighting parameters resolved once per frame by
-// MeshScene from the scene graph's Light features.  Each
-// VulkanMeshDrawable uploads them as set 0's scene lighting.
-
-struct ResolvedLightState {
-    // False when the scene has no enabled lights; programs then draw unlit
-    // rather than falling back to a phantom light.
-    bool enabled = false;
-    // World-space light direction (normalised).
-    scene_graph::Vec3f light_dir{ 0.577f, 0.577f, 0.577f };
-    // Light color (multiplied with diffuse/specular).
-    scene_graph::Vec3f light_color{ 1.0f, 1.0f, 1.0f };
-};
-
 }// namespace balsa::visualization::vulkan

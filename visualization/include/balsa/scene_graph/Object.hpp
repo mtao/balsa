@@ -159,8 +159,9 @@ class Object {
     // True if this Object and every ancestor are visible.
     bool visible_in_hierarchy() const;
 
-    // If true, this Object cannot be deleted or detached from its parent.
-    // Used for scene fixtures such as the default camera.
+    // If true, this Object cannot be deleted or detached from its parent
+    // (it is still shown and selectable).  Used for scene fixtures such as
+    // the default camera.
     bool permanent = false;
 
   private:

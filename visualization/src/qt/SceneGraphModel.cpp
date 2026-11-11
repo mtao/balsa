@@ -1,5 +1,7 @@
 #include "balsa/visualization/qt/SceneGraphModel.hpp"
 
+#include <algorithm>
+
 // Qt defines 'emit' as a macro, which conflicts with TBB's
 // tbb::profiling::emit().  Undefine it before pulling in headers
 // that transitively include TBB (via zipper <execution>), then restore it.
@@ -52,7 +54,7 @@ QModelIndex SceneGraphModel::index(int row, int column, const QModelIndex &paren
                                : _root;
 
     if (!parent_obj) return {};
-    auto *child = visible_child(parent_obj, row);
+    auto *child = child_at(parent_obj, row);
     if (!child) return {};
 
     return createIndex(row, column, child);
@@ -80,7 +82,7 @@ int SceneGraphModel::rowCount(const QModelIndex &parent) const {
                         ? static_cast<sg::Object *>(parent.internalPointer())
                         : _root;
     if (!obj) return 0;
-    return visible_child_count(obj);
+    return child_count(obj);
 }
 
 int SceneGraphModel::columnCount(const QModelIndex & /*parent*/) const {
@@ -285,7 +287,7 @@ bool SceneGraphModel::dropMimeData(const QMimeData *data,
                                        ? QModelIndex{}
                                        : index_for_object(new_parent);
 
-        int dest_row = (row >= 0) ? row : visible_child_count(new_parent);
+        int dest_row = (row >= 0) ? row : child_count(new_parent);
 
         // Adjust dest_row if moving within the same parent.
         if (old_parent == new_parent && old_row < dest_row) {
@@ -298,9 +300,9 @@ bool SceneGraphModel::dropMimeData(const QMimeData *data,
 
         if (!owned) continue;
 
-        int insert_row = (row >= 0 && row <= visible_child_count(new_parent))
+        int insert_row = (row >= 0 && row <= child_count(new_parent))
                            ? row
-                           : visible_child_count(new_parent);
+                           : child_count(new_parent);
 
         beginInsertRows(new_parent_idx, insert_row, insert_row);
         new_parent->add_child(std::move(owned));
@@ -327,18 +329,10 @@ QModelIndex SceneGraphModel::index_for_object(sg::Object *obj) const {
 }
 
 int SceneGraphModel::row_of(sg::Object *obj) const {
-    if (!obj) return -1;
-    auto *par = obj->parent();
-    if (!par) return -1;
-
-    int visible_row = 0;
-    auto &siblings = par->children();
-    for (std::size_t i = 0; i < siblings.size(); ++i) {
-        if (siblings[i]->permanent) continue;
-        if (siblings[i].get() == obj) return visible_row;
-        ++visible_row;
-    }
-    return -1;
+    if (!obj || !obj->parent()) return -1;
+    const auto &siblings = obj->parent()->children();
+    const auto it = std::ranges::find(siblings, obj, &std::unique_ptr<sg::Object>::get);
+    return it == siblings.end() ? -1 : static_cast<int>(it - siblings.begin());
 }
 
 QIcon SceneGraphModel::icon_for_object(sg::Object *obj) const {
@@ -364,24 +358,13 @@ QIcon SceneGraphModel::icon_for_object(sg::Object *obj) const {
     return QIcon::fromTheme(QStringLiteral("folder"));
 }
 
-int SceneGraphModel::visible_child_count(sg::Object *obj) {
-    if (!obj) return 0;
-    int count = 0;
-    for (auto &child : obj->children()) {
-        if (!child->permanent) ++count;
-    }
-    return count;
+int SceneGraphModel::child_count(sg::Object *obj) {
+    return obj ? static_cast<int>(obj->children().size()) : 0;
 }
 
-sg::Object *SceneGraphModel::visible_child(sg::Object *obj, int row) {
-    if (!obj || row < 0) return nullptr;
-    int visible_row = 0;
-    for (auto &child : obj->children()) {
-        if (child->permanent) continue;
-        if (visible_row == row) return child.get();
-        ++visible_row;
-    }
-    return nullptr;
+sg::Object *SceneGraphModel::child_at(sg::Object *obj, int row) {
+    if (row < 0 || row >= child_count(obj)) return nullptr;
+    return obj->children()[static_cast<std::size_t>(row)].get();
 }
 
 // ── Structural mutation ─────────────────────────────────────────────
@@ -395,7 +378,7 @@ sg::Object *SceneGraphModel::add_child(sg::Object *parent_obj,
                                ? QModelIndex{}
                                : index_for_object(parent_obj);
 
-    int row = visible_child_count(parent_obj);
+    int row = child_count(parent_obj);
     beginInsertRows(parent_idx, row, row);
     auto &child = parent_obj->add_child(name);
     endInsertRows();
@@ -437,7 +420,7 @@ sg::Object *SceneGraphModel::duplicate_object(sg::Object *obj) {
                                ? QModelIndex{}
                                : index_for_object(par);
 
-    int row = visible_child_count(par);
+    int row = child_count(par);
     beginInsertRows(parent_idx, row, row);
     auto &dup = par->add_child(obj->name + " copy");
     dup.set_translation(obj->translation());

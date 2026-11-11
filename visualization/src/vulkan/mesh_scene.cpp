@@ -6,6 +6,8 @@
 #include "balsa/visualization/vulkan/vulkan_mesh_drawable.hpp"
 
 #include <algorithm>
+#include <format>
+
 #include <spdlog/spdlog.h>
 #include <zipper/transform/view.hpp>
 
@@ -17,16 +19,22 @@ MeshScene::MeshScene(const shaders::ShaderLibrary &library)
   : _scene_root("Root"), _pipeline_manager(library) {
     // Create a camera Object as a child of the root.
     auto &cam_obj = _scene_root.add_child("Camera");
-    cam_obj.permanent = true;// internal fixture — hidden from UI, cannot be deleted
+    cam_obj.permanent = true;// scene fixture: cannot be deleted
     _default_camera_object = &cam_obj;
     _active_camera_object = &cam_obj;
     _default_camera = &cam_obj.emplace_feature<scene_graph::Camera>();
     _default_camera->set_fov_axis(scene_graph::Camera::FovAxis::ShorterSide);
 
-    // Attach a default headlight to the camera Object.
-    // Direction (0, 0, 1) in camera local space = shining along the
-    // view direction, automatically tracking camera orientation.
-    _headlight = &cam_obj.emplace_feature<scene_graph::Light>();
+    auto &lights = _scene_root.add_child("Lights");
+    lights.permanent = true;
+    _light_collection = &lights;
+    // A default key light: down, away from a camera on +Z and from one
+    // side.  An ordinary light, independent of the camera.
+    auto &key = lights.add_child("Directional Light");
+    key.set_rotation_euler(scene_graph::Vec3f{-45.0f, 30.0f, 0.0f});
+    key.emplace_feature<scene_graph::Light>(scene_graph::Light::Directional{});
+
+    _environment = &scene_graph::environment(_scene_root);
 }
 
 MeshScene::~MeshScene() {
@@ -62,17 +70,17 @@ void MeshScene::draw(Film &film) {
     ProfileScope profile("MeshScene::draw", spdlog::level::trace);
     BufferUploadBatch uploads(film);
 
-    // Resolve scene-level lighting once per frame.
-    auto light_state = resolve_scene_lights();
-
     // Use the active camera for rendering.
     auto *active_cam = _active_camera_object->find_feature<scene_graph::Camera>();
     if (!active_cam) active_cam = _default_camera;
 
+    // Resolve scene-level lighting once per frame.
+    const auto lighting = scene_graph::resolve_lighting(_scene_root, *active_cam);
+
     for (auto *drawable : _drawable_group) {
         auto *vmd = dynamic_cast<VulkanMeshDrawable *>(drawable);
         if (!vmd) continue;
-        vmd->set_scene_light_state(light_state);
+        vmd->set_scene_lighting(lighting);
         vmd->draw(*active_cam, film);
     }
     uploads.submit();
@@ -294,43 +302,17 @@ void MeshScene::update_aspect(float aspect) {
 
 // ── Scene lighting ──────────────────────────────────────────────────
 
-// Helper: recursively search the scene graph for the first enabled
-// Light feature.  Returns {Light*, Object*} or {nullptr, nullptr}.
-static std::pair<const scene_graph::Light *, const scene_graph::Object *>
-  find_first_light(const scene_graph::Object &obj) {
-    if (auto *light = obj.find_feature<scene_graph::Light>()) {
-        if (light->enabled) {
-            return { light, &obj };
-        }
-    }
-    for (auto &child : obj.children()) {
-        auto result = find_first_light(*child);
-        if (result.first) return result;
-    }
-    return { nullptr, nullptr };
+auto MeshScene::active_camera() const -> const scene_graph::Camera & {
+    const auto *camera = _active_camera_object->find_feature<scene_graph::Camera>();
+    return camera ? *camera : *_default_camera;
 }
 
-ResolvedLightState MeshScene::resolve_scene_lights() const {
-    ResolvedLightState state;
-
-    auto [light, obj] = find_first_light(_scene_root);
-    if (!light || !obj) {
-        // No lights in the scene — use defaults.
-        return state;
-    }
-
-    // Transform the light direction from local space to world space.
-    // The direction is a vector (not a point), so we use the linear
-    // part (upper-left 3x3) of the world transform, ignoring translation.
-    auto world_xf = obj->world_transform();
-    scene_graph::Rotation3f lin(world_xf.linear());
-    auto world_dir = (lin * light->direction).normalized();
-
-    state.enabled = true;
-    state.light_dir = world_dir;
-    state.light_color = light->color;
-
-    return state;
+scene_graph::Object &MeshScene::add_light(scene_graph::Light::Shape shape,
+                                          scene_graph::Object *parent) {
+    if (!parent) parent = &light_collection();
+    auto &obj = parent->add_child(std::format("{} Light", scene_graph::Light::name(shape)));
+    scene_graph::place_light(obj, shape, _active_camera_object->world_transform());
+    return obj;
 }
 
 }// namespace balsa::visualization::vulkan

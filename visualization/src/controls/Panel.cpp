@@ -24,10 +24,6 @@ auto PanelContext::active_shading() const -> scene_graph::BasicShading * {
                : nullptr;
 }
 
-auto PanelContext::headlight() const -> scene_graph::Light * {
-    return scene ? &scene->headlight() : nullptr;
-}
-
 namespace {
 auto registry() -> std::vector<Panel> & {
     static std::vector<Panel> r;

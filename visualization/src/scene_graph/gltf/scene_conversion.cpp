@@ -6,12 +6,17 @@
 #include <balsa/scene_graph/BasicShading.hpp>
 #include <balsa/scene_graph/MeshRenderer.hpp>
 
+#include <balsa/scene_graph/Light.hpp>
 #include <balsa/scene_graph/MeshInstance.hpp>
+
+#include <nlohmann/json.hpp>
 
 #include <zipper/MatrixBase.hpp>
 
+#include <array>
 #include <cstdint>
 #include <format>
+#include <numbers>
 #include <ranges>
 #include <vector>
 
@@ -74,6 +79,63 @@ namespace {
         object.set_scale_factors(sg::Vec3f{float(sx), float(sy), float(sz)});
     }
 
+    constexpr std::string_view lights_extension = "KHR_lights_punctual";
+
+    // The extension's object in `extensions`, or null.
+    auto extension_json(const Extension &extensions) -> nlohmann::json {
+        if (extensions.empty()) return nullptr;
+        auto parsed = nlohmann::json::parse(extensions.text, nullptr, false);
+        if (!parsed.is_object()) return nullptr;
+        const auto it = parsed.find(lights_extension);
+        return it == parsed.end() ? nlohmann::json(nullptr) : *it;
+    }
+
+    // A KHR_lights_punctual document light (features are not copyable).
+    struct LightSpec {
+        sg::Light::Shape shape;
+        sg::Vec3f color{1.0f, 1.0f, 1.0f};
+        float intensity = 1.0f;
+    };
+
+    auto to_lights(const glTF &manifest, detail::LoadErrors &errors) -> std::vector<LightSpec> {
+        const auto json = extension_json(manifest.extensions);
+        if (!json.is_object()) return {};
+        std::vector<LightSpec> lights;
+        try {
+            for (const auto &[index, entry] : std::views::enumerate(json.at("lights"))) {
+                LightSpec light;
+                const auto type = entry.at("type").get<std::string>();
+                const auto range = entry.value("range", 0.0f);
+                if (type == "directional") {
+                    light.shape = sg::Light::Directional{};
+                } else if (type == "point") {
+                    light.shape = sg::Light::Point{.range = range};
+                } else if (type == "spot") {
+                    const auto spot = entry.value("spot", nlohmann::json::object());
+                    light.shape = sg::Light::Spot{
+                        .range = range,
+                        .inner_cone_angle = spot.value("innerConeAngle", 0.0f),
+                        .outer_cone_angle =
+                            spot.value("outerConeAngle", std::numbers::pi_v<float> / 4.0f)};
+                } else {
+                    errors.add(LoadError::Code::InvalidGltf,
+                               std::format("{}: light {} has unknown type \"{}\"",
+                                           lights_extension, index, type));
+                }
+                if (const auto color = entry.find("color"); color != entry.end()) {
+                    const auto rgb = color->get<std::array<float, 3>>();
+                    light.color = sg::Vec3f{rgb[0], rgb[1], rgb[2]};
+                }
+                light.intensity = entry.value("intensity", 1.0f);
+                lights.push_back(light);
+            }
+        } catch (const std::exception &e) {
+            errors.add(LoadError::Code::InvalidGltf,
+                       std::format("invalid {}: {}", lights_extension, e.what()));
+        }
+        return lights;
+    }
+
     // Builds node trees, converting each mesh once.
     class SceneBuilder {
       public:
@@ -81,7 +143,8 @@ namespace {
                      std::vector<std::shared_ptr<sg::Material>> materials)
           : m_document(document),
             m_materials(std::move(materials)),
-            m_meshes(document.manifest().meshes.size()) {}
+            m_meshes(document.manifest().meshes.size()),
+            m_lights(to_lights(document.manifest(), m_errors)) {}
 
         void add_node(sg::Object &parent, std::size_t index) {
             const auto &node = m_document.manifest().nodes[index];
@@ -100,6 +163,7 @@ namespace {
                     }
                 }
             }
+            add_light(object, node);
             for (const auto child : node.children) {
                 add_node(object, static_cast<std::size_t>(child));
             }
@@ -108,6 +172,23 @@ namespace {
         auto errors() && -> detail::LoadErrors { return std::move(m_errors); }
 
       private:
+        // A light the node references (it shines along the node's -Z).
+        void add_light(sg::Object &object, const Node &node) {
+            const auto json = extension_json(node.extensions);
+            if (!json.is_object()) return;
+            const auto index = json.value("light", std::int64_t{-1});
+            if (index < 0 || static_cast<std::size_t>(index) >= m_lights.size()) {
+                m_errors.add(LoadError::Code::InvalidGltf,
+                             std::format("{}: node \"{}\" references no light {}",
+                                         lights_extension, object.name, index));
+                return;
+            }
+            const auto &spec = m_lights[static_cast<std::size_t>(index)];
+            auto &light = object.emplace_feature<sg::Light>(spec.shape);
+            light.color = spec.color;
+            light.intensity = spec.intensity;
+        }
+
         auto mesh(std::size_t index) -> const Primitives & {
             auto &cached = m_meshes[index];
             if (!cached) {
@@ -134,6 +215,8 @@ namespace {
         std::vector<std::shared_ptr<sg::Material>> m_materials;
         std::vector<std::optional<Primitives>> m_meshes;
         detail::LoadErrors m_errors;
+        // Declared after m_errors, which to_lights reports into.
+        std::vector<LightSpec> m_lights;
     };
 
     auto root_nodes(const glTF &manifest) -> std::vector<std::size_t> {

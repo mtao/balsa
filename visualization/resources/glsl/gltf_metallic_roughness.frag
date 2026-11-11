@@ -17,6 +17,7 @@ layout(location = 5) in vec4 v_color;
 
 #include "balsa/scene.glsl"
 #include "balsa/debug_view.glsl"
+#include "balsa/lights.glsl"
 
 layout(set = 1, binding = 0) uniform Material {
     vec4 u_base_color;         // linear rgba
@@ -37,8 +38,6 @@ layout(set = 1, binding = 5) uniform sampler2D u_emissive_texture;            //
 layout(location = 0) out vec4 outColor;
 
 const float PI = 3.14159265358979;
-// Uniform ambient light until image-based lighting exists.
-const float AMBIENT = 0.03;
 
 vec2 texture_coordinates(float set) {
     return set < 0.5 ? v_texture_coordinates0 : v_texture_coordinates1;
@@ -127,24 +126,34 @@ void main() {
 
     // ── Lighting ──
     vec3 v = normalize(camera_pos.xyz - v_world_pos);
-    vec3 l = normalize(light_direction.xyz);
-    vec3 h = normalize(l + v);
-    float NdotL = clamp(dot(n, l), 0.0, 1.0);
     float NdotV = clamp(abs(dot(n, v)), 1e-4, 1.0);
-    float NdotH = clamp(dot(n, h), 0.0, 1.0);
-    float VdotH = clamp(dot(v, h), 0.0, 1.0);
-
     vec3 c_diffuse = mix(base.rgb, vec3(0.0), metallic);
     vec3 f0 = mix(vec3(0.04), base.rgb, metallic);
-    vec3 F = F_Schlick(f0, VdotH);
-    vec3 diffuse = (vec3(1.0) - F) * c_diffuse / PI;
-    vec3 specular = F * D_GGX(NdotH, alpha) * V_GGX(NdotL, NdotV, alpha);
-    // Scaled by PI so a white diffuse surface facing the light is white.
-    vec3 direct = PI * (diffuse + specular) * light_color.rgb * light_color.w * NdotL;
+
+    vec3 direct = vec3(0.0);
+    for (uint i = 0u; i < light_count; ++i) {
+        vec3 l;
+        vec3 radiance;
+        light_incident(i, v_world_pos, l, radiance);
+        vec3 h = normalize(l + v);
+        float NdotL = clamp(dot(n, l), 0.0, 1.0);
+        float NdotH = clamp(dot(n, h), 0.0, 1.0);
+        float VdotH = clamp(dot(v, h), 0.0, 1.0);
+        vec3 F = F_Schlick(f0, VdotH);
+        vec3 diffuse = (vec3(1.0) - F) * c_diffuse / PI;
+        vec3 specular = F * D_GGX(NdotH, alpha) * V_GGX(NdotL, NdotV, alpha);
+        // Scaled by PI so a white diffuse surface facing a light of
+        // intensity 1 is white.
+        direct += PI * (diffuse + specular) * radiance * NdotL;
+    }
 
     float occlusion = texture(u_occlusion_texture, texture_coordinates(u_texture_coordinate_sets.w)).r;
     occlusion = 1.0 + u_factors.w * (occlusion - 1.0);
-    vec3 ambient = AMBIENT * base.rgb * occlusion;
+    // Uniform ambient light until image-based lighting exists: diffuse,
+    // plus specular (view-dependent Fresnel) so metals are not black.
+    // Roughness-aware Fresnel keeps rough surfaces from glowing at edges.
+    vec3 f_ambient = f0 + (max(vec3(1.0 - roughness), f0) - f0) * pow(1.0 - NdotV, 5.0);
+    vec3 ambient = (c_diffuse + f_ambient) * ambient_light * occlusion;
 
     vec3 emissive = u_emissive.rgb
                   * texture(u_emissive_texture, texture_coordinates(u_options.x)).rgb;
@@ -163,5 +172,5 @@ void main() {
     }
 
     // Linear; an sRGB swapchain encodes it.
-    outColor = vec4(direct + ambient + emissive, base.a);
+    outColor = vec4(exposed(direct + ambient + emissive), base.a);
 }

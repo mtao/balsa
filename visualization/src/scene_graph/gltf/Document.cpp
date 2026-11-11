@@ -147,6 +147,7 @@ namespace {
     // Extensions this build can load.
     constexpr std::array supported_extensions{
         std::string_view("KHR_mesh_quantization"),
+        std::string_view("KHR_lights_punctual"),
 #if defined(BALSA_VISUALIZATION_MESHOPT)
         std::string_view("EXT_meshopt_compression"),
         std::string_view("KHR_meshopt_compression"),

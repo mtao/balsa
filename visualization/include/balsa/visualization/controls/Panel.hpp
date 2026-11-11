@@ -13,7 +13,6 @@ namespace balsa::scene_graph {
 class Object;
 class MeshGeometry;
 class BasicShading;
-class Light;
 } // namespace balsa::scene_graph
 
 namespace balsa::visualization::vulkan {
@@ -30,7 +29,6 @@ struct PanelContext {
     /// Features of the selected object, or nullptr.
     [[nodiscard]] auto active_geometry() const -> scene_graph::MeshGeometry *;
     [[nodiscard]] auto active_shading() const -> scene_graph::BasicShading *;
-    [[nodiscard]] auto headlight() const -> scene_graph::Light *;
 };
 
 struct Tab {

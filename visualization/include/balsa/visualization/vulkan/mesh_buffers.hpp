@@ -1,5 +1,6 @@
 #pragma once
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <span>
@@ -27,12 +28,33 @@ struct TransformUBO {
 };
 static_assert(sizeof(TransformUBO) == 272, "TransformUBO must be 272 bytes");
 
-// Binding 1.
-struct SceneLightingUBO {
-    scene_graph::Vec4f light_direction; // xyz = world-space direction to the light
-    scene_graph::Vec4f light_color;     // xyz = colour, w = 1 if the light is on
+// Lights beyond this many are not drawn (balsa/scene.glsl's
+// MAX_SCENE_LIGHTS).
+inline constexpr std::size_t k_max_scene_lights = 16;
+
+// Binding 1: balsa/scene.glsl's SceneLight and SceneLighting (std140: a
+// vec3 shares its 16-byte slot with the scalar after it).
+static_assert(sizeof(scene_graph::Vec3f) == 12, "a vec3 is three packed floats");
+struct SceneLightUBO {
+    scene_graph::Vec3f position;
+    uint32_t type = 0; // the Light::Shape index
+    scene_graph::Vec3f direction;
+    float range = 0.0f;
+    scene_graph::Vec3f radiance;
+    float cos_inner_cone = 1.0f;
+    float cos_outer_cone = 0.0f;
+    std::array<float, 3> padding{};
 };
-static_assert(sizeof(SceneLightingUBO) == 32, "SceneLightingUBO must be 32 bytes");
+struct SceneLightingUBO {
+    scene_graph::Vec3f ambient;
+    float exposure_scale = 1.0f;
+    uint32_t light_count = 0;
+    std::array<uint32_t, 3> padding{}; // the light array starts 16-aligned
+    std::array<SceneLightUBO, k_max_scene_lights> lights{};
+};
+static_assert(sizeof(SceneLightUBO) == 64, "SceneLight is 64 bytes");
+static_assert(sizeof(SceneLightingUBO) == 32 + sizeof(SceneLightUBO) * k_max_scene_lights,
+              "SceneLightingUBO must match balsa/scene.glsl");
 
 // Maximum number of independently configured renderer layers drawn per mesh
 // frame. The default preset uses three; applications may register more.

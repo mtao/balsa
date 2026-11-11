@@ -192,6 +192,15 @@ static bool draw_object_node(scene_graph::Object &obj,
             cam_child.emplace_feature<scene_graph::Camera>();
             changed = true;
         }
+        if (ImGui::BeginMenu("Add Child (Light)")) {
+            for (const auto &shape : scene_graph::Light::shapes()) {
+                if (ImGui::MenuItem(std::string(scene_graph::Light::name(shape)).c_str())) {
+                    state.selected_object = &scene.add_light(shape, &obj);
+                    changed = true;
+                }
+            }
+            ImGui::EndMenu();
+        }
 
         // "Look Through" for Camera objects
         if (obj.find_feature<scene_graph::Camera>()) {
@@ -252,9 +261,7 @@ static bool draw_object_node(scene_graph::Object &obj,
     // ── Recurse into children ───────────────────────────────────────
     if (node_open && has_children) {
         for (std::size_t i = 0; i < obj.children_count(); ++i) {
-            auto &child = *obj.children()[i];
-            if (child.permanent) continue;
-            changed |= draw_object_node(child, scene, state);
+            changed |= draw_object_node(*obj.children()[i], scene, state);
         }
         ImGui::TreePop();
     }
@@ -281,6 +288,18 @@ bool draw_scene_tree(MeshScene &scene, MeshPanelState &state) {
             auto &cam_obj = scene.root().add_child("Camera");
             cam_obj.emplace_feature<scene_graph::Camera>();
             changed = true;
+        }
+        ImGui::SameLine();
+        // New lights go to the scene's light collection.
+        if (ImGui::Button("+ Light")) ImGui::OpenPopup("add_light");
+        if (ImGui::BeginPopup("add_light")) {
+            for (const auto &shape : scene_graph::Light::shapes()) {
+                if (ImGui::MenuItem(std::string(scene_graph::Light::name(shape)).c_str())) {
+                    state.selected_object = &scene.add_light(shape);
+                    changed = true;
+                }
+            }
+            ImGui::EndPopup();
         }
         ImGui::SameLine();
         if (state.selected_object && !state.selected_object->permanent) {
@@ -312,10 +331,7 @@ bool draw_scene_tree(MeshScene &scene, MeshPanelState &state) {
         // Draw all root children as tree nodes
         auto &root = scene.root();
         for (std::size_t i = 0; i < root.children_count(); ++i) {
-            auto &child = *root.children()[i];
-            // Skip camera node (internal, not user-editable)
-            if (child.permanent) continue;
-            changed |= draw_object_node(child, scene, state);
+            changed |= draw_object_node(*root.children()[i], scene, state);
         }
 
         // Drop target on empty space → reparent to root
