@@ -59,7 +59,7 @@ class VerticalTabWidget : public QWidget {
     // Per-tab enabled state.
     void setTabEnabled(int index, bool enabled);
 
-  signals:
+  Q_SIGNALS:
     void currentChanged(int index);
 
   private:

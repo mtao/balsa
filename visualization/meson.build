@@ -174,7 +174,7 @@ visualization_sources = [
 # BALSA_VISUALIZATION_GLTF marks support.
 visualization_public_args = []
 # Only for building the library itself.
-visualization_private_args = []
+visualization_private_args = qt_private_args
 if draco_dep.found()
   visualization_private_deps += draco_dep
   visualization_public_args += ['-DBALSA_VISUALIZATION_DRACO']

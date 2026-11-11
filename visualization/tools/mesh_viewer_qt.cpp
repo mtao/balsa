@@ -34,11 +34,6 @@
 #include <spdlog/cfg/env.h>
 #include <spdlog/spdlog.h>
 
-// Qt defines 'emit' as a macro, which conflicts with TBB's
-// tbb::profiling::emit().  Undefine it before pulling in headers
-// that transitively include TBB (via zipper <execution>), then restore it.
-#undef emit
-
 #include <balsa/scene_graph/Object.hpp>
 #include <balsa/scene_graph/SceneLoader.hpp>
 #include <balsa/visualization/normalize_mesh.hpp>
@@ -52,9 +47,6 @@
 #include <balsa/visualization/vulkan/orbit_camera_controller.hpp>
 
 #include <zipper/transform/common.hpp>
-
-// Restore Qt's emit macro (expands to nothing, but needed for readability).
-#define emit
 
 namespace viz = balsa::visualization;
 namespace vk_viz = viz::vulkan;

@@ -30,7 +30,7 @@ endif
 if get_option('qt')
   # ── mesh_viewer_qt ─────────────────────────────────────────────────
   mesh_viewer_qt_deps = [visualization_dep]
-  mesh_viewer_qt_args = []
+  mesh_viewer_qt_args = qt_private_args
   if cli11_dep.found()
     mesh_viewer_qt_deps += cli11_dep
     mesh_viewer_qt_args += '-DBALSA_HAS_CLI11=1'

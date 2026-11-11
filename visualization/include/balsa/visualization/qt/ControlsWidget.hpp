@@ -39,7 +39,7 @@ class ControlsWidget : public QWidget {
     // periodically, so external scene changes show up.
     void sync();
 
-  signals:
+  Q_SIGNALS:
     void scene_changed();
 
   private:

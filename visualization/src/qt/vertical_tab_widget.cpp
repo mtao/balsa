@@ -131,7 +131,7 @@ VerticalTabWidget::VerticalTabWidget(QWidget *parent) : QWidget(parent) {
         if (idx >= 0 && idx < static_cast<int>(_tabs.size())) {
             _stack->setCurrentIndex(idx);
         }
-        emit currentChanged(idx);
+        Q_EMIT currentChanged(idx);
     });
 }
 

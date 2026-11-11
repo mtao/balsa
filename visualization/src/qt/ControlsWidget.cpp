@@ -154,7 +154,7 @@ void ControlsWidget::refresh() {
 
 void ControlsWidget::after_edit() {
     if (m_refreshing) return;
-    emit scene_changed();
+    Q_EMIT scene_changed();
     if (applicable_panels() != m_panel_signature) {
         // Defer: we're inside a signal of a widget the rebuild deletes.
         QTimer::singleShot(0, this, [this] { rebuild(); });

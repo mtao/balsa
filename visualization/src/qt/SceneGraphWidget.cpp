@@ -1,20 +1,12 @@
 #include "balsa/visualization/qt/SceneGraphWidget.hpp"
 #include "balsa/visualization/qt/SceneGraphModel.hpp"
 
-// Qt defines 'emit' as a macro, which conflicts with TBB's
-// tbb::profiling::emit().  Undefine it before pulling in headers
-// that transitively include TBB (via zipper <execution>), then restore it.
-#undef emit
-
 #include "balsa/scene_graph/Object.hpp"
 #include "balsa/scene_graph/Camera.hpp"
 #include "balsa/scene_graph/BasicShading.hpp"
 #include "balsa/scene_graph/MeshInstance.hpp"
 #include "balsa/scene_graph/lighting.hpp"
 #include "balsa/visualization/vulkan/mesh_scene.hpp"
-
-// Restore Qt's emit macro (expands to nothing, but needed for readability).
-#define emit
 
 #include <algorithm>
 #include <format>
@@ -155,7 +147,7 @@ bool SceneGraphWidget::eventFilter(QObject *watched, QEvent *event) {
             // Clicked on empty space — clear the selection.
             _tree->clearSelection();
             _tree->setCurrentIndex(QModelIndex());
-            emit object_selected(nullptr);
+            Q_EMIT object_selected(nullptr);
             // Don't consume — let normal mouse handling proceed.
         }
     }
@@ -167,11 +159,11 @@ bool SceneGraphWidget::eventFilter(QObject *watched, QEvent *event) {
 void SceneGraphWidget::on_selection_changed() {
     auto *obj = selected_object();
     _delete_btn->setEnabled(obj != nullptr);
-    emit object_selected(obj);
+    Q_EMIT object_selected(obj);
 }
 
 void SceneGraphWidget::on_model_structure_changed() {
-    emit scene_changed();
+    Q_EMIT scene_changed();
 }
 
 // ── Slots: toolbar / context menu ───────────────────────────────────
@@ -182,7 +174,7 @@ void SceneGraphWidget::on_add_empty() {
     if (child) {
         select_object(child);
     }
-    emit scene_changed();
+    Q_EMIT scene_changed();
 }
 
 void SceneGraphWidget::on_add_mesh() {
@@ -194,7 +186,7 @@ void SceneGraphWidget::on_add_mesh() {
         child->emplace_feature<sg::BasicShading>();
         select_object(child);
     }
-    emit scene_changed();
+    Q_EMIT scene_changed();
 }
 
 void SceneGraphWidget::on_add_camera() {
@@ -204,7 +196,7 @@ void SceneGraphWidget::on_add_camera() {
         child->emplace_feature<sg::Camera>();
         select_object(child);
     }
-    emit scene_changed();
+    Q_EMIT scene_changed();
 }
 
 void SceneGraphWidget::on_add_light(sg::Light::Shape shape, sg::Object *parent_obj) {
@@ -217,14 +209,14 @@ void SceneGraphWidget::on_add_light(sg::Light::Shape shape, sg::Object *parent_o
                                : child->world_transform());
         select_object(child);
     }
-    emit scene_changed();
+    Q_EMIT scene_changed();
 }
 
 void SceneGraphWidget::on_delete() {
     auto *obj = selected_object();
     if (!obj) return;
     _model->remove_object(obj);
-    emit scene_changed();
+    Q_EMIT scene_changed();
 }
 
 void SceneGraphWidget::on_duplicate() {
@@ -234,7 +226,7 @@ void SceneGraphWidget::on_duplicate() {
     if (dup) {
         select_object(dup);
     }
-    emit scene_changed();
+    Q_EMIT scene_changed();
 }
 
 // ── Context menu ────────────────────────────────────────────────────
@@ -303,12 +295,12 @@ void SceneGraphWidget::on_context_menu(const QPoint &pos) {
         }
         refresh();          // the icon changes
         select_object(obj); // shows the camera's parameters
-        emit scene_changed();
+        Q_EMIT scene_changed();
     } else if (chosen == look_through_action && obj) {
         select_object(obj); // shows the camera's parameters
-        emit camera_activated(obj);
+        Q_EMIT camera_activated(obj);
     } else if (chosen == revert_camera_action && obj) {
-        emit camera_activated(nullptr);
+        Q_EMIT camera_activated(nullptr);
     } else if (chosen == rename_action && obj) {
         // Trigger inline editing on the name column.
         auto name_idx = _model->index_for_object(obj);

@@ -48,7 +48,13 @@ if get_option('openvdb')
   )
 endif
 
+# For balsa's own Qt code only (never in a dependency's compile_args):
+# Qt's bare emit / signals / slots macros clash with TBB's emit(), so balsa
+# writes Q_EMIT / Q_SIGNALS / Q_SLOTS.  Libraries using balsa keep Qt's
+# keywords.
+qt_private_args = []
 if get_option('qt')
+  qt_private_args += '-DQT_NO_KEYWORDS'
   qt = import('qt6')
   qt_required_modules = ['Core']
   if get_option('visualization')

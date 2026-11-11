@@ -101,7 +101,7 @@ class SceneGraphModel : public QAbstractItemModel {
     // same parent).  Returns the new object or nullptr.
     ::balsa::scene_graph::Object *duplicate_object(::balsa::scene_graph::Object *obj);
 
-  signals:
+  Q_SIGNALS:
     // Emitted when the tree structure changes (add/remove/reparent).
     void structure_changed();
 

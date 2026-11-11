@@ -5,18 +5,10 @@
 #include <QFont>
 #include <QGuiApplication>
 
-// Qt defines 'emit' as a macro, which conflicts with TBB's
-// tbb::profiling::emit().  Undefine it before pulling in headers
-// that transitively include TBB (via zipper <execution>), then restore it.
-#undef emit
-
 #include "balsa/scene_graph/Object.hpp"
 #include "balsa/visualization/ObjectKind.hpp"
 #include "balsa/scene_graph/Camera.hpp"
 #include "balsa/scene_graph/MeshInstance.hpp"
-
-// Restore Qt's emit macro.
-#define emit
 
 #include <QDataStream>
 #include <QIODevice>
@@ -158,7 +150,7 @@ bool SceneGraphModel::setData(const QModelIndex &index,
     case ColName:
         if (role == Qt::EditRole) {
             obj->name = value.toString().toStdString();
-            emit dataChanged(index, index, { role });
+            Q_EMIT dataChanged(index, index, { role });
             return true;
         }
         break;
@@ -166,8 +158,8 @@ bool SceneGraphModel::setData(const QModelIndex &index,
     case ColVisible:
         if (role == Qt::CheckStateRole) {
             obj->set_visible(value.toInt() == Qt::Checked);
-            emit dataChanged(index, index, { role });
-            emit structure_changed();
+            Q_EMIT dataChanged(index, index, { role });
+            Q_EMIT structure_changed();
             return true;
         }
         break;
@@ -175,7 +167,7 @@ bool SceneGraphModel::setData(const QModelIndex &index,
     case ColSelectable:
         if (role == Qt::CheckStateRole) {
             obj->selectable = (value.toInt() == Qt::Checked);
-            emit dataChanged(index, index, { role });
+            Q_EMIT dataChanged(index, index, { role });
             return true;
         }
         break;
@@ -326,7 +318,7 @@ bool SceneGraphModel::dropMimeData(const QMimeData *data,
         endInsertRows();
     }
 
-    emit structure_changed();
+    Q_EMIT structure_changed();
     return true;
 }
 
@@ -377,7 +369,7 @@ sg::Object *SceneGraphModel::add_child(sg::Object *parent_obj,
     auto &child = parent_obj->add_child(name);
     endInsertRows();
 
-    emit structure_changed();
+    Q_EMIT structure_changed();
     return &child;
 }
 
@@ -399,7 +391,7 @@ bool SceneGraphModel::remove_object(sg::Object *obj) {
     auto owned = obj->detach();
     endRemoveRows();
 
-    emit structure_changed();
+    Q_EMIT structure_changed();
     return (owned != nullptr);
 }
 
@@ -424,7 +416,7 @@ sg::Object *SceneGraphModel::duplicate_object(sg::Object *obj) {
     dup.selectable = obj->selectable;
     endInsertRows();
 
-    emit structure_changed();
+    Q_EMIT structure_changed();
     return &dup;
 }
 

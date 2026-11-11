@@ -62,7 +62,7 @@ class SceneGraphWidget : public QWidget {
     // Programmatic selection.
     void select_object(::balsa::scene_graph::Object *obj);
 
-  signals:
+  Q_SIGNALS:
     // Emitted when the tree selection changes.
     void object_selected(::balsa::scene_graph::Object *obj);
 
@@ -74,7 +74,7 @@ class SceneGraphWidget : public QWidget {
     // nullptr means revert to the default camera.
     void camera_activated(::balsa::scene_graph::Object *cam_obj);
 
-  private slots:
+  private Q_SLOTS:
     void on_selection_changed();
     void on_model_structure_changed();
 
