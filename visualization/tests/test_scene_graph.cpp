@@ -10,6 +10,7 @@
 #include <balsa/scene_graph/MeshGeometry.hpp>
 #include <balsa/scene_graph/MeshInstance.hpp>
 #include <balsa/scene_graph/MeshRenderer.hpp>
+#include <balsa/scene_graph/lighting.hpp>
 #include <balsa/scene_graph/Object.hpp>
 #include <balsa/scene_graph/types.hpp>
 #include <balsa/visualization/image_io.hpp>
@@ -26,6 +27,7 @@
 #include <array>
 #include <cstdio>
 #include <cstring>
+#include <numbers>
 #include <filesystem>
 #include <fstream>
 #include <limits>
@@ -2261,13 +2263,74 @@ TEST_CASE("unit_box_transform_centers_mesh", "[scene_graph][normalize]") {
 
 #include <balsa/visualization/controls/Panel.hpp>
 
+TEST_CASE("controls_lighting_panels", "[controls][lighting]") {
+    namespace ctl = balsa::visualization::controls;
+    namespace sg = balsa::scene_graph;
+    ctl::register_builtin_panels();
+    balsa::visualization::vulkan::MeshScene scene;
+
+    // The label property of layout's column heading (anywhere if empty).
+    const auto find = [](const ctl::Layout &layout, std::string_view heading,
+                         std::string_view label) {
+        const ctl::Property *found = nullptr;
+        const auto search = [&](const auto &self, const ctl::Layout &l, bool inside) -> void {
+            for (const auto &item : l.items()) {
+                if (const auto *p = std::get_if<ctl::Property>(&item)) {
+                    if (inside && p->label == label) found = p;
+                } else {
+                    const auto &child = *std::get<std::unique_ptr<ctl::Layout>>(item);
+                    self(self, child, inside || child.heading() == heading);
+                }
+            }
+        };
+        search(search, layout, heading.empty());
+        REQUIRE(found);
+        return found;
+    };
+
+    const ctl::PanelContext ctx{&scene, nullptr};
+    const auto panels = ctl::available_panels(ctx, "scene");
+    REQUIRE(panels.size() == 1);
+    const auto layout = panels.front()->build_layout(ctx);
+    std::get<ctl::FloatInput>(find(layout, "Ambient", "Intensity")->widget).set(0.5f);
+    CHECK(scene.environment().ambient_intensity == 0.5f);
+    std::get<ctl::FloatInput>(find(layout, "", "Exposure (EV)")->widget).set(-1.0f);
+    CHECK(scene.active_camera().exposure == -1.0f);
+
+    // A selected light is edited in the Object tab.
+    auto &lamp = scene.add_light(sg::Light::Point{});
+    auto &light = *lamp.find_feature<sg::Light>();
+    const ctl::PanelContext selected{&scene, &lamp};
+    const auto object_panels = ctl::available_panels(selected, "object");
+    const auto it = std::ranges::find(object_panels, std::string_view("object.light"),
+                                      [](const ctl::Panel *p) -> std::string_view { return p->id; });
+    REQUIRE(it != object_panels.end());
+    const auto light_controls = (*it)->build_layout(selected);
+
+    const auto &type = std::get<ctl::ChoiceInput>(find(light_controls, "", "Type")->widget);
+    CHECK(type.options() == std::vector<std::string>{"Directional", "Point", "Spot"});
+    CHECK(type.get_index() == 1);
+    std::get<ctl::FloatInput>(find(light_controls, "", "Range")->widget).set(4.0f);
+    const auto *outer = find(light_controls, "", "Outer Cone");
+    CHECK_FALSE(outer->visible_when());
+
+    // Point -> spot keeps the range; cones are edited in degrees.
+    type.set_index(2);
+    REQUIRE(std::holds_alternative<sg::Light::Spot>(light.shape));
+    CHECK(*light.range() == 4.0f);
+    CHECK(outer->visible_when());
+    std::get<ctl::FloatInput>(outer->widget).set(30.0f);
+    CHECK(std::get<sg::Light::Spot>(light.shape).outer_cone_angle
+          == Catch::Approx(std::numbers::pi_v<float> / 6.0f));
+}
+
 TEST_CASE("controls_builtin_panels", "[controls]") {
     namespace ctl = balsa::visualization::controls;
     namespace sg = balsa::scene_graph;
     using balsa::visualization::vulkan::NormalSource;
     ctl::register_builtin_panels();
     ctl::register_builtin_panels(); // idempotent
-    CHECK(ctl::registered_panels().size() == 6);
+    CHECK(ctl::registered_panels().size() == 7);
     REQUIRE(ctl::registered_tabs().size() == 4);
     CHECK(ctl::registered_tabs()[1]->id == "data");
 
@@ -2358,17 +2421,112 @@ TEST_CASE("controls_builtin_panels", "[controls]") {
     CHECK(position_choices == 3); // one per default layer
 }
 
-TEST_CASE("mesh_scene_resolves_headlight_enabled_state",
-          "[scene_graph][lighting]") {
+TEST_CASE("light_shapes", "[scene_graph][lighting]") {
+    namespace sg = balsa::scene_graph;
+    sg::Light light(sg::Light::Spot{.range = 7.0f, .inner_cone_angle = 0.1f});
+    CHECK(light.name() == "Spot");
+    static_assert(sg::Light::name(sg::Light::shapes()[1]) == "Point");
+
+    // Ranges carry over between types that have one.
+    light.set_shape(sg::Light::Point{});
+    CHECK(*light.range() == 7.0f);
+    light.set_shape(sg::Light::Spot{});
+    CHECK(*light.range() == 7.0f);
+    CHECK(std::get<sg::Light::Spot>(light.shape).inner_cone_angle == 0.0f);
+    light.set_shape(sg::Light::Directional{});
+    CHECK(light.range() == nullptr);
+    CHECK(std::as_const(light).range() == nullptr);
+}
+
+TEST_CASE("scene_graph_lighting", "[scene_graph][lighting]") {
+    namespace sg = balsa::scene_graph;
+    sg::Object root("root");
+    auto &camera_object = root.add_child("camera");
+    camera_object.set_translation(sg::Vec3f{1.0f, 2.0f, 3.0f});
+    auto &camera = camera_object.emplace_feature<sg::Camera>();
+    camera.exposure = -1.0f;
+
+    // No Environment: its default ambient.
+    auto lighting = sg::resolve_lighting(root, camera);
+    CHECK(lighting.lights.empty());
+    CHECK(lighting.ambient == sg::Environment{}.ambient());
+    CHECK(lighting.exposure_scale == Catch::Approx(0.5f));
+    auto &env = sg::environment(root);
+    CHECK(&sg::environment(root) == &env);
+    env.ambient_intensity = 0.0f;
+
+    // Placed at the camera, under a moved parent, shining along its -Z.
+    auto &parent = root.add_child("parent");
+    parent.set_translation(sg::Vec3f{-1.0f, 0.0f, 0.0f});
+    auto &lamp = parent.add_child("lamp");
+    camera_object.set_rotation_euler(sg::Vec3f{0.0f, 90.0f, 0.0f});
+    auto &light = sg::place_light(lamp, sg::Light::Spot{}, camera_object.world_transform());
+    CHECK(light.intensity == 10.0f);
+    CHECK(std::ranges::distance(sg::lights(root)) == 1);
+
+    lighting = sg::resolve_lighting(root, camera);
+    CHECK(lighting.ambient == sg::Vec3f{0.0f, 0.0f, 0.0f});
+    REQUIRE(lighting.lights.size() == 1);
+    const auto &resolved = lighting.lights.front();
+    CHECK(resolved.light == &light);
+    CHECK((resolved.position - sg::Vec3f{1.0f, 2.0f, 3.0f}).norm() < 1e-5f);
+    const sg::Vec3f view = camera_object.world_transform().linear() * sg::Vec3f{0.0f, 0.0f, -1.0f};
+    CHECK((resolved.direction - view).norm() < 1e-5f);
+
+    // Disabled lights and lights of hidden objects are off.
+    light.enabled = false;
+    CHECK(sg::resolve_lighting(root, camera).lights.empty());
+    light.enabled = true;
+    parent.set_visible(false);
+    CHECK(sg::resolve_lighting(root, camera).lights.empty());
+}
+
+TEST_CASE("mesh_scene_lighting", "[scene_graph][lighting]") {
+    namespace sg = balsa::scene_graph;
     balsa::visualization::vulkan::MeshScene scene;
+    const auto lighting = [&] { return sg::resolve_lighting(scene.root(), scene.active_camera()); };
 
-    const auto enabled = scene.resolve_scene_lights();
-    CHECK(enabled.enabled);
-    CHECK(enabled.light_color == balsa::scene_graph::Vec3f{1.0f, 1.0f, 1.0f});
-    CHECK(enabled.light_dir == balsa::scene_graph::Vec3f{0.0f, 0.0f, 1.0f});
+    // A new scene has one directional light in the collection, aimed down
+    // and away from a camera on +Z, independent of the camera.
+    auto &collection = scene.light_collection();
+    const auto initial = lighting();
+    REQUIRE(initial.lights.size() == 1);
+    const auto &key = initial.lights.front();
+    CHECK(std::holds_alternative<sg::Light::Directional>(key.light->shape));
+    CHECK(key.light->object().parent() == &collection);
+    CHECK_FALSE(key.light->object().permanent);
+    CHECK(key.direction(1) < 0.0f);
+    CHECK(key.direction(2) < 0.0f);
+    CHECK(std::abs(key.direction(0)) > 0.1f);
+    scene.environment().ambient_intensity = 2.0f;
+    CHECK(lighting().ambient == sg::Vec3f{2.0f, 2.0f, 2.0f});
 
-    scene.headlight().enabled = false;
-    CHECK_FALSE(scene.resolve_scene_lights().enabled);
+    // The camera and the light collection are permanent but shown.
+    CHECK(collection.name == "Lights");
+    CHECK(collection.parent() == &scene.root());
+    CHECK(collection.permanent);
+    CHECK(collection.detach() == nullptr);
+    CHECK(scene.active_camera_object().permanent);
+
+    // New lights go to the collection unless given a parent; they start
+    // at the camera, shining along the view.
+    auto &obj = scene.add_light(sg::Light::Spot{});
+    CHECK(obj.name == "Spot Light");
+    CHECK(obj.parent() == &collection);
+    auto &lamp_base = scene.root().add_child("lamp base");
+    CHECK(scene.add_light(sg::Light::Point{}, &lamp_base).parent() == &lamp_base);
+    const auto resolved = lighting();
+    REQUIRE(resolved.lights.size() == 3);
+    const auto spot = std::ranges::find(resolved.lights, &obj, [](const sg::ResolvedLight &l) {
+        return &l.light->object();
+    });
+    REQUIRE(spot != resolved.lights.end());
+    const sg::Vec3f view = scene.active_camera_object().world_transform().linear()
+                           * sg::Vec3f{0.0f, 0.0f, -1.0f};
+    CHECK((spot->direction - view.normalized()).norm() < 1e-5f);
+
+    obj.find_feature<sg::Light>()->enabled = false;
+    CHECK(lighting().lights.size() == 2);
 }
 
 TEST_CASE("mesh_renderer_registry_and_layer_copy", "[scene_graph][renderer]") {

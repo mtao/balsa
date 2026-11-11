@@ -112,6 +112,7 @@ namespace {
             // ── Create the scene graph outliner dock ─────────────────────
             _outliner = new viz::qt::SceneGraphWidget();
             _outliner->set_root(&_scene->root());
+            _outliner->set_scene(_scene.get());
 
             _outliner_dock = new QDockWidget("Scene Graph", this);
             _outliner_dock->setWidget(_outliner);

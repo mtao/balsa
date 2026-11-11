@@ -1,6 +1,8 @@
 #pragma once
 #include <QWidget>
 
+#include "balsa/scene_graph/Light.hpp"
+
 class QTreeView;
 class QBoxLayout;
 class QPushButton;
@@ -9,6 +11,10 @@ class QMenu;
 namespace balsa::scene_graph {
 class Object;
 }
+
+namespace balsa::visualization::vulkan {
+class MeshScene;
+} // namespace balsa::visualization::vulkan
 
 namespace balsa::visualization::qt {
 
@@ -23,8 +29,8 @@ class SceneGraphModel;
 //   Tree:     QTreeView showing the Object hierarchy via SceneGraphModel
 //             - Expand/collapse, drag-and-drop reparenting
 //             - Type icons, visibility checkboxes, selectability checkboxes
-//             - Right-click context menu (Add Child, Add Mesh, Rename,
-//               Delete, Duplicate)
+//             - Right-click context menu (Add Child, Add Mesh, Add Camera,
+//               Add Light, Rename, Delete, Duplicate)
 //             - Inline rename (double-click)
 //
 // Transform controls have been moved to ControlsWidget (Object tab).
@@ -42,6 +48,10 @@ class SceneGraphWidget : public QWidget {
 
     // Set the scene graph root.  nullptr clears everything.
     void set_root(::balsa::scene_graph::Object *root);
+
+    // Lights added from the context menu are placed at this scene's active
+    // camera; without a scene they are at their parent's origin.
+    void set_scene(::balsa::visualization::vulkan::MeshScene *scene) { _scene = scene; }
 
     // Force refresh (after external structural changes).
     void refresh();
@@ -72,6 +82,10 @@ class SceneGraphWidget : public QWidget {
     void on_add_empty();
     void on_add_mesh();
     void on_add_camera();
+    // Under parent; nullptr is the scene's light collection (the root
+    // without a scene).
+    void on_add_light(::balsa::scene_graph::Light::Shape shape,
+                      ::balsa::scene_graph::Object *parent);
     void on_delete();
     void on_duplicate();
 
@@ -87,6 +101,8 @@ class SceneGraphWidget : public QWidget {
     void build_toolbar(QWidget *parent, QBoxLayout *layout);
     void build_tree(QWidget *parent, QBoxLayout *layout);
 
+    ::balsa::visualization::vulkan::MeshScene *_scene = nullptr;
+
     // ── Widgets ─────────────────────────────────────────────────────
 
     SceneGraphModel *_model = nullptr;
@@ -96,6 +112,7 @@ class SceneGraphWidget : public QWidget {
     QPushButton *_add_empty_btn = nullptr;
     QPushButton *_add_mesh_btn = nullptr;
     QPushButton *_add_camera_btn = nullptr;
+    QPushButton *_add_light_btn = nullptr;
     QPushButton *_delete_btn = nullptr;
 };
 

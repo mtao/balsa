@@ -6,7 +6,9 @@
 #include "balsa/scene_graph/BasicShading.hpp"
 #include "balsa/scene_graph/Camera.hpp"
 #include "balsa/scene_graph/DrawableGroup.hpp"
+#include "balsa/scene_graph/Environment.hpp"
 #include "balsa/scene_graph/Light.hpp"
+#include "balsa/scene_graph/lighting.hpp"
 #include "balsa/scene_graph/MeshGeometry.hpp"
 #include "balsa/scene_graph/MeshInstance.hpp"
 #include "balsa/scene_graph/Object.hpp"
@@ -176,16 +178,23 @@ class MeshScene : public SceneBase {
 
     // ── Scene lighting ──────────────────────────────────────────────
 
-    // The default headlight (Light feature attached to the camera Object).
-    // Direction (0,0,1) in camera local space means it shines along
-    // the view direction, automatically tracking camera orientation.
-    scene_graph::Light &headlight() { return *_headlight; }
-    const scene_graph::Light &headlight() const { return *_headlight; }
+    // Scene-wide ambient light (a feature of the root).  Finding, resolving
+    // and placing lights are scene_graph/lighting.hpp's.
+    scene_graph::Environment &environment() { return *_environment; }
+    const scene_graph::Environment &environment() const { return *_environment; }
 
-    // Walk the scene graph and resolve all enabled Light features
-    // into a single ResolvedLightState (world-space direction + params).
-    // Currently uses the first enabled Light found.
-    ResolvedLightState resolve_scene_lights() const;
+    // The active camera, or the default one if it has none.
+    [[nodiscard]] auto active_camera() const -> const scene_graph::Camera &;
+
+    // Where new lights go by default: a permanent "Lights" Object under
+    // the root.  A new scene has one directional light in it.
+    scene_graph::Object &light_collection() { return *_light_collection; }
+
+    // Adds an Object with a Light of shape's type under parent (the light
+    // collection by default), at the active camera's pose so it lights
+    // what is in view.
+    scene_graph::Object &add_light(scene_graph::Light::Shape shape,
+                                   scene_graph::Object *parent = nullptr);
 
   private:
     // Scene graph
@@ -193,7 +202,8 @@ class MeshScene : public SceneBase {
     scene_graph::Object *_default_camera_object = nullptr;
     scene_graph::Object *_active_camera_object = nullptr;
     scene_graph::Camera *_default_camera = nullptr;
-    scene_graph::Light *_headlight = nullptr;
+    scene_graph::Environment *_environment = nullptr;
+    scene_graph::Object *_light_collection = nullptr;
     scene_graph::DrawableGroup _drawable_group;
 
     // Vulkan resources

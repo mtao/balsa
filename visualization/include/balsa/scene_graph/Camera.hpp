@@ -2,6 +2,8 @@
 #include "AbstractFeature.hpp"
 #include "types.hpp"
 
+#include <cmath>
+
 namespace balsa::scene_graph {
 
 // ── Camera ──────────────────────────────────────────────────────────
@@ -65,6 +67,13 @@ class Camera : public AbstractFeature {
     float aspect() const { return _aspect; }
     float near_plane() const { return _near; }
     float far_plane() const { return _far; }
+
+    // ── Exposure ────────────────────────────────────────────────────
+
+    // Exposure compensation in EV stops: lit surfaces are scaled by
+    // 2^exposure before display.
+    float exposure = 0.0f;
+    [[nodiscard]] auto exposure_scale() const -> float { return std::exp2(exposure); }
 
   private:
     void recompute_perspective();

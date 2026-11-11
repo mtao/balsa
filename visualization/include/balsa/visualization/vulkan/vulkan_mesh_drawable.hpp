@@ -6,6 +6,7 @@
 #include <vector>
 #include <vulkan/vulkan.hpp>
 
+#include "balsa/scene_graph/lighting.hpp"
 #include "balsa/scene_graph/GeometryView.hpp"
 #include "balsa/scene_graph/Material.hpp"
 #include "balsa/scene_graph/MeshRenderer.hpp"
@@ -89,8 +90,8 @@ class VulkanMeshDrawable : public VulkanDrawable {
 
     // Set the resolved scene-level light state for this frame.
     // Called by MeshScene::draw() before each drawable's draw().
-    void set_scene_light_state(const ResolvedLightState &state) {
-        _scene_light_state = state;
+    void set_scene_lighting(const scene_graph::ResolvedLighting &lighting) {
+        _scene_lighting = lighting;
     }
 
   private:
@@ -144,7 +145,7 @@ class VulkanMeshDrawable : public VulkanDrawable {
     std::vector<FrameResources> _frames;
     vk::DeviceSize _material_stride = 0;
 
-    ResolvedLightState _scene_light_state;
+    scene_graph::ResolvedLighting _scene_lighting;
     bool _initialized = false;
 };
 

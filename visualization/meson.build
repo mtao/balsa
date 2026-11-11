@@ -153,6 +153,7 @@ visualization_sources = [
   'src/scene_graph/AttributeSemantic.cpp',
   'src/scene_graph/GeometryView.cpp',
   'src/scene_graph/MeshRole.cpp',
+  'src/scene_graph/lighting.cpp',
   'src/scene_graph/MeshInstance.cpp',
   'src/vulkan/VulkanTexture.cpp',
   'src/vulkan/one_shot_command.cpp',

@@ -18,6 +18,9 @@ constexpr unsigned char triangle_fragment[] = {
 constexpr unsigned char scene_include[] = {
 #embed "scene.glsl"
 };
+constexpr unsigned char lights_include[] = {
+#embed "lights.glsl"
+};
 constexpr unsigned char phong_material_include[] = {
 #embed "phong_material.glsl"
 };
@@ -72,6 +75,7 @@ auto builtin_shader_library() -> const ShaderLibrary & {
         (void)library.add_shader(
           "examples/triangle/fragment", std::string{as_string_view(triangle_fragment)});
         (void)library.add_shader("balsa/scene.glsl", std::string{as_string_view(scene_include)});
+        (void)library.add_shader("balsa/lights.glsl", std::string{as_string_view(lights_include)});
         (void)library.add_shader("balsa/phong_material.glsl",
                                  std::string{as_string_view(phong_material_include)});
         (void)library.add_shader("phong/vertex", std::string{as_string_view(phong_vertex)});

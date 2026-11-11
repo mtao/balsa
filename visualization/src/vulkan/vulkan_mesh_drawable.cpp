@@ -8,11 +8,33 @@
 #include "balsa/visualization/vulkan/mesh_pipeline.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <cstring>
+#include <ranges>
+#include <utility>
+#include <variant>
 
 #include <spdlog/spdlog.h>
 
 namespace balsa::visualization::vulkan {
+
+namespace {
+    auto pack(const scene_graph::ResolvedLight &resolved) -> SceneLightUBO {
+        using scene_graph::Light;
+        const auto &light = *resolved.light;
+        SceneLightUBO packed{.position = resolved.position,
+                             .type = static_cast<uint32_t>(light.shape.index()),
+                             .direction = resolved.direction,
+                             .range = light.range() ? std::max(*light.range(), 0.0f) : 0.0f,
+                             .radiance = (light.intensity * light.color).eval()};
+        if (const auto *spot = std::get_if<Light::Spot>(&light.shape)) {
+            packed.cos_outer_cone = std::cos(spot->outer_cone_angle);
+            packed.cos_inner_cone =
+                std::cos(std::min(spot->inner_cone_angle, spot->outer_cone_angle));
+        }
+        return packed;
+    }
+} // namespace
 
 namespace {
     auto host_buffer(Film &film, vk::DeviceSize size) -> VulkanBuffer {
@@ -156,11 +178,22 @@ void VulkanMeshDrawable::update_scene_ubos(const scene_graph::Camera &cam, Film 
                                               static_cast<float>(camera_position(2)), 0.0f};
     frame.transforms.upload(&transform, sizeof(TransformUBO));
 
-    const auto &light = _scene_light_state;
-    const SceneLightingUBO lighting{
-        .light_direction = {light.light_dir(0), light.light_dir(1), light.light_dir(2), 0.0f},
-        .light_color = {light.light_color(0), light.light_color(1), light.light_color(2),
-                        light.enabled ? 1.0f : 0.0f}};
+    const auto &state = _scene_lighting;
+    const auto count = std::min(state.lights.size(), k_max_scene_lights);
+    if (count < state.lights.size()) {
+        static bool warned = false;
+        if (!std::exchange(warned, true)) {
+            logger()->warn("{} enabled light(s) beyond the first {} are not drawn",
+                           state.lights.size() - count, k_max_scene_lights);
+        }
+    }
+    SceneLightingUBO lighting{.ambient = state.ambient,
+                              .exposure_scale = state.exposure_scale,
+                              .light_count = static_cast<uint32_t>(count)};
+    // zip stops at the shorter: at most k_max_scene_lights.
+    for (auto &&[slot, light] : std::views::zip(lighting.lights, state.lights)) {
+        slot = pack(light);
+    }
     frame.lighting.upload(&lighting, sizeof(SceneLightingUBO));
 }
 

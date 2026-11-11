@@ -214,6 +214,52 @@ TEST_CASE("gltf_uri_references", "[gltf][uri]") {
     }
 }
 
+TEST_CASE("gltf_lights_punctual", "[gltf][lighting]") {
+    namespace sg = balsa::scene_graph;
+    TempDir dir;
+    const auto load = [&](std::string_view json) {
+        auto doc = gltf::load(dir.write("lights.gltf", json));
+        REQUIRE(doc);
+        return gltf::to_object(*doc);
+    };
+    const auto object = load(
+        R"({"asset":{"version":"2.0"},"extensionsUsed":["KHR_lights_punctual"],)"
+        R"("extensionsRequired":["KHR_lights_punctual"],)"
+        R"("extensions":{"KHR_lights_punctual":{"lights":[)"
+        R"({"type":"directional","color":[1,0.5,0],"intensity":3},)"
+        R"({"type":"spot","intensity":20,"range":4,)"
+        R"("spot":{"innerConeAngle":0.25,"outerConeAngle":0.5}}]}},)"
+        R"("nodes":[{"name":"sun","extensions":{"KHR_lights_punctual":{"light":0}}},)"
+        R"({"name":"lamp","translation":[0,2,0],)"
+        R"("extensions":{"KHR_lights_punctual":{"light":1}}},{"name":"plain"}]})");
+    REQUIRE(object);
+    const auto &children = (*object)->children();
+    REQUIRE(children.size() == 3);
+
+    const auto *sun = children[0]->find_feature<sg::Light>();
+    REQUIRE(sun);
+    CHECK(std::holds_alternative<sg::Light::Directional>(sun->shape));
+    CHECK(sun->color == sg::Vec3f{1.0f, 0.5f, 0.0f});
+    CHECK(sun->intensity == 3.0f);
+
+    const auto *lamp = children[1]->find_feature<sg::Light>();
+    REQUIRE(lamp);
+    const auto *spot = std::get_if<sg::Light::Spot>(&lamp->shape);
+    REQUIRE(spot);
+    CHECK(lamp->intensity == 20.0f);
+    CHECK(spot->range == 4.0f);
+    CHECK(spot->inner_cone_angle == 0.25f);
+    CHECK(spot->outer_cone_angle == 0.5f);
+    CHECK(children[2]->find_feature<sg::Light>() == nullptr);
+
+    // A node referencing a missing light is an error.
+    const auto bad = load(
+        R"({"asset":{"version":"2.0"},)"
+        R"("nodes":[{"extensions":{"KHR_lights_punctual":{"light":2}}}]})");
+    REQUIRE_FALSE(bad);
+    CHECK_THAT(bad.error().message, ContainsSubstring("references no light 2"));
+}
+
 TEST_CASE("gltf_load_errors", "[gltf]") {
     TempDir dir;
     dir.write("a.bin", "12345678");

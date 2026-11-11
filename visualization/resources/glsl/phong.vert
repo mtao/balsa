@@ -69,7 +69,7 @@ void main() {
 #if defined(SHADING_GOURAUD)
     // Lit per vertex; the fragment shader applies the terms to its colour
     // (colormapped colours are only known per fragment).
-    phong_terms(N, normalize(camera_pos.xyz - v_world_pos), v_diffuse, v_specular);
+    phong_terms(v_world_pos, N, normalize(camera_pos.xyz - v_world_pos), v_diffuse, v_specular);
 #else
     v_normal = N;
 #endif

@@ -10,9 +10,16 @@
 #include "balsa/scene_graph/Camera.hpp"
 #include "balsa/scene_graph/BasicShading.hpp"
 #include "balsa/scene_graph/MeshInstance.hpp"
+#include "balsa/scene_graph/lighting.hpp"
+#include "balsa/visualization/vulkan/mesh_scene.hpp"
 
 // Restore Qt's emit macro (expands to nothing, but needed for readability).
 #define emit
+
+#include <algorithm>
+#include <format>
+#include <utility>
+#include <vector>
 
 #include <QBoxLayout>
 #include <QHeaderView>
@@ -78,12 +85,22 @@ void SceneGraphWidget::build_toolbar(QWidget *parent, QBoxLayout *layout) {
     _add_empty_btn = new QPushButton("+ Empty", parent);
     _add_mesh_btn = new QPushButton("+ Mesh", parent);
     _add_camera_btn = new QPushButton("+ Camera", parent);
+    // New lights go to the scene's light collection.
+    _add_light_btn = new QPushButton("+ Light", parent);
+    auto *light_menu = new QMenu(_add_light_btn);
+    for (const auto &shape : sg::Light::shapes()) {
+        const auto name = sg::Light::name(shape);
+        connect(light_menu->addAction(QString::fromUtf8(name.data(), static_cast<qsizetype>(name.size()))),
+                &QAction::triggered, this, [this, shape] { on_add_light(shape, nullptr); });
+    }
+    _add_light_btn->setMenu(light_menu);
     _delete_btn = new QPushButton("Delete", parent);
     _delete_btn->setEnabled(false);
 
     toolbar->addWidget(_add_empty_btn);
     toolbar->addWidget(_add_mesh_btn);
     toolbar->addWidget(_add_camera_btn);
+    toolbar->addWidget(_add_light_btn);
     toolbar->addWidget(_delete_btn);
     toolbar->addStretch();
 
@@ -190,6 +207,19 @@ void SceneGraphWidget::on_add_camera() {
     emit scene_changed();
 }
 
+void SceneGraphWidget::on_add_light(sg::Light::Shape shape, sg::Object *parent_obj) {
+    if (!parent_obj && _scene) parent_obj = &_scene->light_collection();
+    auto *child = _model->add_child(parent_obj, std::format("{} Light", sg::Light::name(shape)));
+    if (child) {
+        // At the active camera, so it lights what is in view.
+        sg::place_light(*child, shape,
+                        _scene ? _scene->active_camera_object().world_transform()
+                               : child->world_transform());
+        select_object(child);
+    }
+    emit scene_changed();
+}
+
 void SceneGraphWidget::on_delete() {
     auto *obj = selected_object();
     if (!obj) return;
@@ -218,6 +248,14 @@ void SceneGraphWidget::on_context_menu(const QPoint &pos) {
     auto *add_child_action = menu.addAction("Add Child (Empty)");
     auto *add_mesh_action = menu.addAction("Add Child (Mesh)");
     auto *add_camera_action = menu.addAction("Add Child (Camera)");
+    auto *light_menu = menu.addMenu("Add Child (Light)");
+    std::vector<std::pair<QAction *, sg::Light::Shape>> light_actions;
+    for (const auto &shape : sg::Light::shapes()) {
+        const auto name = sg::Light::name(shape);
+        light_actions.emplace_back(
+            light_menu->addAction(QString::fromUtf8(name.data(), static_cast<qsizetype>(name.size()))),
+            shape);
+    }
     menu.addSeparator();
 
     QAction *rename_action = nullptr;
@@ -249,6 +287,10 @@ void SceneGraphWidget::on_context_menu(const QPoint &pos) {
         on_add_mesh();
     } else if (chosen == add_camera_action) {
         on_add_camera();
+    } else if (const auto it = std::ranges::find(light_actions, chosen,
+                                                 &std::pair<QAction *, sg::Light::Shape>::first);
+               it != light_actions.end()) {
+        on_add_light(it->second, selected_object());
     } else if (chosen == look_through_action && obj) {
         emit camera_activated(obj);
     } else if (chosen == revert_camera_action && obj) {

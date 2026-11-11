@@ -1,18 +1,26 @@
 // Panels capture raw Object/BasicShading/Light pointers; rebuild layouts when
 // the selection or features change.
 
+#include <algorithm>
 #include <format>
+#include <numbers>
 #include <string>
+#include <utility>
+#include <variant>
 #include <vector>
 
 #include "balsa/scene_graph/AttributeSemantic.hpp"
 #include "balsa/scene_graph/GeometryView.hpp"
+#include "balsa/scene_graph/Camera.hpp"
+#include "balsa/scene_graph/Environment.hpp"
 #include "balsa/scene_graph/Light.hpp"
+#include "balsa/scene_graph/lighting.hpp"
 #include "balsa/scene_graph/BasicShading.hpp"
 #include "balsa/scene_graph/MeshGeometry.hpp"
 #include "balsa/scene_graph/MeshInstance.hpp"
 #include "balsa/scene_graph/Object.hpp"
 #include "balsa/visualization/controls/Panel.hpp"
+#include "balsa/visualization/vulkan/mesh_scene.hpp"
 
 namespace balsa::visualization::controls {
 
@@ -451,7 +459,7 @@ auto material_layout(sg::BasicShading &shading) -> Layout {
         };
     };
     using M = sg::MaterialProperties;
-    layout.add_property(make_property("Ambient", float_input(field(&M::ambient_strength), 0.0f, 1.0f, 0.01f, true)));
+    layout.add_property(make_property("Ambient", float_input(field(&M::ambient_strength), 0.0f, 4.0f, 0.01f, true)));
     layout.add_property(make_property("Diffuse", float_input(field(&M::diffuse_strength), 0.0f, 2.0f, 0.01f, true)));
     layout.add_property(make_property("Specular", float_input(field(&M::specular_strength), 0.0f, 2.0f, 0.01f, true)));
     layout.add_property(make_property("Shininess", float_input(field(&M::shininess), 1.0f, 256.0f, 1.0f, true)));
@@ -460,30 +468,143 @@ auto material_layout(sg::BasicShading &shading) -> Layout {
 
 // ── Scene tab ───────────────────────────────────────────────────────
 
-auto lighting_layout(sg::Light &headlight) -> Layout {
-    Layout layout;
-    auto *light = &headlight;
-    layout.add_property(bool_property("Enabled", [light] { return &light->enabled; }));
+template <typename T>
+auto light_field(FieldRef<sg::Light> light, T sg::Light::*member) -> FieldRef<T> {
+    return [light, member]() -> T * {
+        auto *l = light();
+        return l ? &(l->*member) : nullptr;
+    };
+}
 
-    auto dir = vec3_property(
-        "Direction", [light] { return light->direction; },
-        [light](const sg::Vec3f &v) { light->direction = v; }, -1.0f, 1.0f,
-        0.05f);
-    dir.tooltip = "Camera space";
-    layout.add_property(std::move(dir));
+auto spot_field(FieldRef<sg::Light> light, float sg::Light::Spot::*member) -> FieldRef<float> {
+    return [light, member]() -> float * {
+        auto *l = light();
+        auto *spot = l ? std::get_if<sg::Light::Spot>(&l->shape) : nullptr;
+        return spot ? &(spot->*member) : nullptr;
+    };
+}
 
+// An angle stored in radians, edited in degrees.
+auto degrees_property(std::string label, FieldRef<float> radians) -> Property {
+    constexpr float to_degrees = 180.0f / std::numbers::pi_v<float>;
+    return make_property(std::move(label),
+                         FloatInput{.get = [radians] {
+                                        const auto *f = radians();
+                                        return f ? *f * to_degrees : 0.0f;
+                                    },
+                                    .set = [radians](const float &v) {
+                                        if (auto *f = radians()) *f = v / to_degrees;
+                                    },
+                                    .min = 0.0f,
+                                    .max = 90.0f,
+                                    .step = 1.0f,
+                                    .display_decimals = 1,
+                                    .use_slider = true});
+}
+
+auto linear_color_property(std::string label, FieldRef<sg::Vec3f> field) -> Property {
+    return make_property(std::move(label),
+                         ColorInput{.get =
+                                        [field] {
+                                            const auto *c = field();
+                                            return c ? sg::Vec4f{(*c)(0), (*c)(1), (*c)(2), 1.0f}
+                                                     : sg::Vec4f{0.0f, 0.0f, 0.0f, 1.0f};
+                                        },
+                                    .set =
+                                        [field](const sg::Vec4f &c) {
+                                            if (auto *f = field()) *f = sg::Vec3f(c.head<3>());
+                                        },
+                                    .show_alpha = false});
+}
+
+// A light's settings; those of its type only are shown.  It is aimed by
+// rotating its Object.
+auto add_light_properties(Layout &layout, FieldRef<sg::Light> light) -> void {
+    using sg::Light;
+    layout.add_property(bool_property("Enabled", light_field(light, &Light::enabled)));
     layout.add_property(make_property(
-        "Color",
-        ColorInput{ .get =
-                        [light] {
-                            const auto &c = light->color;
-                            return sg::Vec4f{ c(0), c(1), c(2), 1.0f };
+        "Type",
+        ChoiceInput{.options =
+                        [] {
+                            return Light::shapes()
+                                   | std::views::transform([](const Light::Shape &s) {
+                                         return std::string(Light::name(s));
+                                     })
+                                   | std::ranges::to<std::vector>();
                         },
-                    .set =
-                        [light](const sg::Vec4f &c) {
-                            light->color = sg::Vec3f(c.head<3>());
-                        },
-                    .show_alpha = false }));
+                    .get_index = [light] {
+                        const auto *l = light();
+                        return l ? static_cast<int>(l->shape.index()) : 0;
+                    },
+                    .set_index = [light](const int &i) {
+                        auto *l = light();
+                        if (l && i >= 0 && static_cast<std::size_t>(i) < Light::shapes().size()) {
+                            l->set_shape(Light::shapes()[static_cast<std::size_t>(i)]);
+                        }
+                    }}));
+    layout.add_property(linear_color_property("Color", light_field(light, &Light::color)));
+    auto intensity = make_property(
+        "Intensity", float_input(light_field(light, &Light::intensity), 0.0f, 1e5f, 0.1f));
+    intensity.tooltip = "Illuminance (lux) for directional lights, otherwise luminous "
+                        "intensity (candela), falling off with distance squared";
+    layout.add_property(std::move(intensity));
+
+    const FieldRef<float> range_field = [light]() -> float * {
+        auto *l = light();
+        return l ? l->range() : nullptr;
+    };
+    auto range = make_property("Range", float_input(range_field, 0.0f, 1e5f, 0.1f));
+    range.tooltip = "Distance where the light reaches zero; 0 is infinite";
+    range.visible_when = [range_field] { return range_field() != nullptr; };
+    layout.add_property(std::move(range));
+
+    for (auto [label, member] : {std::pair{"Inner Cone", &Light::Spot::inner_cone_angle},
+                                 std::pair{"Outer Cone", &Light::Spot::outer_cone_angle}}) {
+        const auto field = spot_field(light, member);
+        auto cone = degrees_property(label, field);
+        cone.tooltip = "Angle from the light's -Z: full intensity inside the inner cone, "
+                       "none outside the outer";
+        cone.visible_when = [field] { return field() != nullptr; };
+        layout.add_property(std::move(cone));
+    }
+}
+
+// Scene tab: ambient light and exposure.  Lights are Objects, edited when
+// selected.
+auto lighting_layout(const PanelContext &ctx) -> Layout {
+    Layout layout;
+    auto *scene = ctx.scene;
+
+    auto &ambient = layout.add_column("Ambient");
+    auto *environment = &scene->environment();
+    ambient.add_property(linear_color_property(
+        "Color", [environment] { return &environment->ambient_color; }));
+    auto ambient_intensity = make_property(
+        "Intensity",
+        float_input([environment] { return &environment->ambient_intensity; }, 0.0f, 4.0f,
+                    0.01f, true));
+    ambient_intensity.tooltip = "Uniform light from every direction";
+    ambient.add_property(std::move(ambient_intensity));
+
+    auto exposure = make_property(
+        "Exposure (EV)",
+        float_input(
+            [scene]() -> float * {
+                auto *camera = scene->active_camera_object().find_feature<sg::Camera>();
+                return camera ? &camera->exposure : nullptr;
+            },
+            -10.0f, 10.0f, 0.1f, true));
+    exposure.tooltip = "Brightness of lit surfaces in stops (of the active camera)";
+    layout.add_property(std::move(exposure));
+
+    return layout;
+}
+
+// Object tab: the selected object's light.
+auto light_layout(sg::Object &object) -> Layout {
+    Layout layout;
+    auto *obj = &object;
+    add_light_properties(layout, [obj] { return obj->find_feature<sg::Light>(); });
     return layout;
 }
 
@@ -494,9 +615,6 @@ auto for_active_object(Layout (*build)(sg::Object &)) {
 }
 auto for_active_shading(Layout (*build)(sg::BasicShading &)) {
     return [build](const PanelContext &c) { return build(*c.active_shading()); };
-}
-auto for_headlight(Layout (*build)(sg::Light &)) {
-    return [build](const PanelContext &c) { return build(*c.headlight()); };
 }
 
 auto has_active_object(const PanelContext &c) -> bool {
@@ -510,8 +628,9 @@ auto has_lit_shading(const PanelContext &c) -> bool {
     const auto *shading = c.active_shading();
     return shading && is_lit(*shading);
 }
-auto has_headlight(const PanelContext &c) -> bool {
-    return c.headlight() != nullptr;
+auto has_scene(const PanelContext &c) -> bool { return c.scene != nullptr; }
+auto has_active_light(const PanelContext &c) -> bool {
+    return c.active_object && c.active_object->find_feature<sg::Light>();
 }
 
 } // namespace
@@ -553,12 +672,18 @@ auto register_builtin_panels() -> void {
                          .label = "Material Response",
                          .is_available = has_lit_shading,
                          .build_layout = for_active_shading(material_layout) });
+        register_panel({ .id = "object.light",
+                         .tab_id = "object",
+                         .sort_key = 20,
+                         .label = "Light",
+                         .is_available = has_active_light,
+                         .build_layout = for_active_object(light_layout) });
         register_panel({ .id = "scene.lighting",
                          .tab_id = "scene",
                          .sort_key = 0,
                          .label = "Lighting",
-                         .is_available = has_headlight,
-                         .build_layout = for_headlight(lighting_layout) });
+                         .is_available = has_scene,
+                         .build_layout = lighting_layout });
         return true;
     }();
     (void)once;

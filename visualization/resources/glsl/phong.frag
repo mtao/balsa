@@ -52,7 +52,7 @@ void main() {
 #else
     vec3 N = normalize(cross(dFdx(v_world_pos), dFdy(v_world_pos)));
 #endif
-    phong_terms(N, normalize(camera_pos.xyz - v_world_pos), diffuse, specular);
+    phong_terms(v_world_pos, N, normalize(camera_pos.xyz - v_world_pos), diffuse, specular);
 #endif
 
     switch (int(u_scalar_select.w + 0.5)) {
@@ -61,5 +61,9 @@ void main() {
     case DEBUG_SCALAR: outColor = show_data(scalar); return;
     default: break;
     }
-    outColor = vec4(diffuse * color.rgb + specular, color.a);
+#if defined(SHADING_UNLIT)
+    outColor = color;
+#else
+    outColor = vec4(exposed(diffuse * color.rgb + specular), color.a);
+#endif
 }
