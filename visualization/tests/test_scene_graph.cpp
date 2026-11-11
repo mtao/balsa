@@ -2536,11 +2536,21 @@ TEST_CASE("object_kinds", "[scene_graph][ui]") {
     std::ranges::sort(glyphs);
     CHECK(std::ranges::unique(glyphs).begin() == glyphs.end());
 
-    // A light with children is still a light (priority, not order).
+    // One kind per feature, highest priority first; group and empty only
+    // when nothing else matches.
+    const auto ids = [](const sg::Object &obj) {
+        return viz::kinds_of(obj)
+               | std::views::transform([](const viz::ObjectKind *k) { return k->id; })
+               | std::ranges::to<std::vector>();
+    };
     auto &lamp = root.add_child("lamp");
     lamp.emplace_feature<sg::Light>(sg::Light::Point{});
+    lamp.emplace_feature<sg::MeshInstance>(std::make_shared<sg::MeshGeometry>());
     lamp.add_child("shade");
+    CHECK(ids(lamp) == std::vector<std::string>{"balsa.light.point", "balsa.mesh"});
     CHECK(kind(lamp) == "balsa.light.point");
+    CHECK(ids(root) == std::vector<std::string>{"balsa.group"});
+    CHECK(ids(empty) == std::vector<std::string>{"balsa.empty"});
 
     // Applications register their own kinds.
     struct Marker : sg::AbstractFeature {};
@@ -2552,7 +2562,8 @@ TEST_CASE("object_kinds", "[scene_graph][ui]") {
                                  return obj.find_feature<Marker>() != nullptr;
                              }});
     CHECK(kind(marked) == "test.marker");
-    CHECK(kind(mesh) == "balsa.mesh"); // higher priority still wins
+    marked.emplace_feature<sg::MeshInstance>(std::make_shared<sg::MeshGeometry>());
+    CHECK(ids(marked) == std::vector<std::string>{"balsa.mesh", "test.marker"});
 }
 
 TEST_CASE("controls_builtin_panels", "[controls]") {

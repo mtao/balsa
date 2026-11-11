@@ -1,9 +1,5 @@
 #pragma once
-#include <string>
-#include <unordered_map>
-
 #include <QAbstractItemModel>
-#include <QIcon>
 #include <QMimeData>
 
 namespace balsa::scene_graph {
@@ -110,9 +106,6 @@ class SceneGraphModel : public QAbstractItemModel {
     void structure_changed();
 
   private:
-    // Get the icon for an Object based on its features.
-    QIcon icon_for_object(::balsa::scene_graph::Object *obj) const;
-
     // The row of an Object within its parent's children.
     int row_of(::balsa::scene_graph::Object *obj) const;
 
@@ -121,8 +114,6 @@ class SceneGraphModel : public QAbstractItemModel {
     static ::balsa::scene_graph::Object *child_at(::balsa::scene_graph::Object *obj, int row);
 
     ::balsa::scene_graph::Object *_root = nullptr;
-    // By glyph (ObjectKind::glyph).
-    mutable std::unordered_map<std::string, QIcon> _glyph_icons;
 };
 
 }// namespace balsa::visualization::qt

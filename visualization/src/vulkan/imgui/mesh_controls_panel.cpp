@@ -19,18 +19,20 @@ namespace balsa::visualization::vulkan::imgui {
 
 
 
-// The object's kind glyph when the glyph font is loaded, else its text
-// fallback.
+// The glyphs of the object's kinds (one per feature), each its text
+// fallback when the glyph font is not loaded.
 static std::string icon_for_object(const scene_graph::Object &obj) {
-    const auto &kind = object_kind(obj);
-    const std::string_view glyph = kind.glyph;
-    if (glyph.size() == 3) { // three-byte UTF-8: the Basic Multilingual Plane
+    const auto shown = [](const ObjectKind &kind) -> std::string_view {
+        const std::string_view glyph = kind.glyph;
+        if (glyph.size() != 3) return kind.fallback; // three-byte UTF-8: the BMP
         const auto byte = [&](std::size_t i) { return static_cast<ImWchar>(glyph[i]) & 0x3F; };
         const auto codepoint = static_cast<ImWchar>(
             ((static_cast<ImWchar>(glyph[0]) & 0x0F) << 12) | (byte(1) << 6) | byte(2));
-        if (ImGui::GetFont()->IsGlyphInFont(codepoint)) return kind.glyph;
-    }
-    return kind.fallback;
+        return ImGui::GetFont()->IsGlyphInFont(codepoint) ? glyph : std::string_view(kind.fallback);
+    };
+    std::string icons;
+    for (const auto *kind : kinds_of(obj)) icons += shown(*kind);
+    return icons;
 }
 
 // ── Ancestor check (for drag-drop loop prevention) ──────────────────

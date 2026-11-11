@@ -47,10 +47,10 @@ namespace {
         kinds.add({.id = "balsa.mesh", .label = "Mesh", .glyph = "\uF1B2", // fa-cube
                    .fallback = "[M]", .priority = 10, .matches = has_feature<sg::MeshInstance>});
         kinds.add({.id = "balsa.group", .label = "Group", .glyph = "\uEA83", // cod-folder
-                   .fallback = "[G]", .priority = -10,
+                   .fallback = "[G]", .priority = -10, .fallback_only = true,
                    .matches = [](const sg::Object &obj) { return obj.children_count() > 0; }});
         kinds.add({.id = "balsa.empty", .label = "Empty", .glyph = "\uF05B", // fa-crosshairs
-                   .fallback = "[O]", .priority = -20,
+                   .fallback = "[O]", .priority = -20, .fallback_only = true,
                    .matches = [](const sg::Object &) { return true; }});
         static_assert(std::variant_size_v<sg::Light::Shape> == 3);
         return kinds;
@@ -62,17 +62,29 @@ auto object_kinds() -> catalog::Catalog<ObjectKind> & {
     return kinds;
 }
 
-auto object_kind(const scene_graph::Object &obj) -> const ObjectKind & {
-    const ObjectKind *best = nullptr;
+auto kinds_of(const scene_graph::Object &obj) -> std::vector<const ObjectKind *> {
+    std::vector<const ObjectKind *> kinds;
+    std::vector<const ObjectKind *> fallbacks;
     for (const auto &entry : object_kinds().all()) {
         const auto &kind = entry.value();
-        if (!kind.matches || !kind.matches(obj)) continue;
-        if (!best || std::tie(kind.priority, best->id) > std::tie(best->priority, kind.id)) {
-            best = &kind;
+        if (kind.matches && kind.matches(obj)) {
+            (kind.fallback_only ? fallbacks : kinds).push_back(&kind);
         }
     }
-    // "balsa.empty" matches everything.
-    return best ? *best : object_kinds().find("balsa.empty")->value();
+    const auto first = [](const ObjectKind *a, const ObjectKind *b) {
+        return std::tie(b->priority, a->id) < std::tie(a->priority, b->id);
+    };
+    if (kinds.empty()) {
+        // "balsa.empty" matches everything.
+        const auto best = std::ranges::min_element(fallbacks, first);
+        return {best != fallbacks.end() ? *best : &object_kinds().find("balsa.empty")->value()};
+    }
+    std::ranges::sort(kinds, first);
+    return kinds;
+}
+
+auto object_kind(const scene_graph::Object &obj) -> const ObjectKind & {
+    return *kinds_of(obj).front();
 }
 
 } // namespace balsa::visualization

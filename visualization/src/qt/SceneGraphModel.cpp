@@ -4,9 +4,6 @@
 
 #include <QFont>
 #include <QGuiApplication>
-#include <QPainter>
-#include <QPalette>
-#include <QPixmap>
 
 // Qt defines 'emit' as a macro, which conflicts with TBB's
 // tbb::profiling::emit().  Undefine it before pulling in headers
@@ -105,11 +102,24 @@ QVariant SceneGraphModel::data(const QModelIndex &index, int role) const {
 
     switch (index.column()) {
     case ColName:
-        if (role == Qt::DisplayRole || role == Qt::EditRole) {
-            return QString::fromStdString(obj->name);
+        if (role == Qt::EditRole) return QString::fromStdString(obj->name);
+        if (role == Qt::DisplayRole) {
+            // The glyphs of the object's kinds (one per feature), then its name.
+            QString text;
+            for (const auto *kind : visualization::kinds_of(*obj)) {
+                text += QString::fromStdString(kind->glyph);
+            }
+            return text + ' ' + QString::fromStdString(obj->name);
         }
-        if (role == Qt::DecorationRole) {
-            return const_cast<SceneGraphModel *>(this)->icon_for_object(obj);
+        if (role == Qt::FontRole) {
+            // The glyph font as a fallback: only for characters the item
+            // font lacks.
+            QFont font = QGuiApplication::font();
+            font.setFamilies({font.family(),
+                              QString::fromUtf8(visualization::glyph_font_family.data(),
+                                                static_cast<qsizetype>(
+                                                    visualization::glyph_font_family.size()))});
+            return font;
         }
         break;
 
@@ -340,28 +350,6 @@ int SceneGraphModel::row_of(sg::Object *obj) const {
     const auto &siblings = obj->parent()->children();
     const auto it = std::ranges::find(siblings, obj, &std::unique_ptr<sg::Object>::get);
     return it == siblings.end() ? -1 : static_cast<int>(it - siblings.begin());
-}
-
-QIcon SceneGraphModel::icon_for_object(sg::Object *obj) const {
-    if (!obj) return {};
-    // The kind's glyph drawn in the glyph font, in the text colour.
-    const std::string_view glyph = visualization::object_kind(*obj).glyph;
-    auto &icon = _glyph_icons[std::string(glyph)];
-    if (icon.isNull()) {
-        QFont font(QString::fromUtf8(visualization::glyph_font_family.data(),
-                                     static_cast<qsizetype>(visualization::glyph_font_family.size())));
-        constexpr int size = 32;
-        font.setPixelSize(size * 3 / 4);
-        QPixmap pixmap(size, size);
-        pixmap.fill(Qt::transparent);
-        QPainter painter(&pixmap);
-        painter.setFont(font);
-        painter.setPen(QGuiApplication::palette().color(QPalette::Text));
-        painter.drawText(pixmap.rect(), Qt::AlignCenter,
-                         QString::fromUtf8(glyph.data(), static_cast<qsizetype>(glyph.size())));
-        icon = QIcon(pixmap);
-    }
-    return icon;
 }
 
 int SceneGraphModel::child_count(sg::Object *obj) {
