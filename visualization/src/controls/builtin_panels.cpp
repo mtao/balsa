@@ -704,7 +704,11 @@ auto camera_layout(const PanelContext &ctx) -> Layout {
 // Scene tab: the viewport camera you navigate with.
 auto viewport_layout(const PanelContext &ctx) -> Layout {
     Layout layout;
-    auto *camera = &ctx.scene->default_camera_object();
+    auto *scene = ctx.scene;
+    auto add = button_property("New Camera from View", [scene] { scene->add_camera_from_view(); });
+    add.tooltip = "Add a scene camera where the viewport is, with its lens";
+    layout.add_property(std::move(add));
+    auto *camera = &scene->default_camera_object();
     add_camera_properties(layout, [camera] { return camera->find_feature<sg::Camera>(); }, false);
     return layout;
 }

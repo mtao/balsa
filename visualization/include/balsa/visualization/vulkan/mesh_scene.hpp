@@ -194,6 +194,13 @@ class MeshScene : public SceneBase {
     // Adds an Object with a Light of shape's type under parent (the light
     // collection by default), at the active camera's pose so it lights
     // what is in view.
+    // Gives obj a Camera (if it has none) with the viewport's lens: field
+    // of view and axis, clipping and exposure.  obj keeps its transform.
+    scene_graph::Camera &make_camera(scene_graph::Object &obj);
+    // A new camera under parent (the root by default) at the viewport's
+    // pose, with its lens.
+    scene_graph::Object &add_camera_from_view(scene_graph::Object *parent = nullptr);
+
     scene_graph::Object &add_light(scene_graph::Light::Shape shape,
                                    scene_graph::Object *parent = nullptr);
 

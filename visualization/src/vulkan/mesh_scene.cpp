@@ -312,6 +312,23 @@ auto MeshScene::active_camera() const -> const scene_graph::Camera & {
     return camera ? *camera : *_default_camera;
 }
 
+scene_graph::Camera &MeshScene::make_camera(scene_graph::Object &obj) {
+    if (auto *camera = obj.find_feature<scene_graph::Camera>()) return *camera;
+    auto &camera = obj.emplace_feature<scene_graph::Camera>();
+    const auto &lens = *_default_camera;
+    camera.set_fov_axis(lens.fov_axis());
+    camera.set_perspective(lens.fov_y(), lens.aspect(), lens.near_plane(), lens.far_plane());
+    camera.exposure = lens.exposure;
+    return camera;
+}
+
+scene_graph::Object &MeshScene::add_camera_from_view(scene_graph::Object *parent) {
+    auto &obj = (parent ? *parent : _scene_root).add_child("Camera");
+    obj.set_world_transform(_viewport.world_transform());
+    make_camera(obj);
+    return obj;
+}
+
 scene_graph::Object &MeshScene::add_light(scene_graph::Light::Shape shape,
                                           scene_graph::Object *parent) {
     if (!parent) parent = &light_collection();

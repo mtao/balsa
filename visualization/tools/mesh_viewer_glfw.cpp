@@ -61,6 +61,9 @@ class MeshViewerScene : public vk_viz::MeshScene {
     // Set a callback invoked when the user confirms a file path in the
     // ImGui "Open" dialog.
     using OpenFileCallback = std::function<void(const std::filesystem::path &)>;
+    // Invoked by View > Reset View.
+    void set_reset_view_callback(std::function<void()> cb) { _reset_view_cb = std::move(cb); }
+
     void set_open_file_callback(OpenFileCallback cb) {
         _open_file_cb = std::move(cb);
     }
@@ -92,6 +95,7 @@ class MeshViewerScene : public vk_viz::MeshScene {
   private:
     vk_viz::imgui::MeshPanelState _panel_state;
     OpenFileCallback _open_file_cb;
+    std::function<void()> _reset_view_cb;
 
     // ── ImGui "Open File" dialog state ───────────────────────────────
     bool _show_open_dialog = false;
@@ -110,6 +114,8 @@ class MeshViewerScene : public vk_viz::MeshScene {
                 ImGui::EndMenu();
             }
             if (ImGui::BeginMenu("View")) {
+                if (ImGui::MenuItem("Reset View", "Home") && _reset_view_cb) _reset_view_cb();
+                ImGui::Separator();
                 ImGui::MenuItem(
                     "Scene Graph", nullptr, &_panel_state.show_scene_panel);
                 ImGui::MenuItem(
@@ -178,8 +184,8 @@ class MeshViewerWindow : public viz::glfw::vulkan::Window {
 
         // Set up orbit camera
         _camera = std::make_shared<vk_viz::OrbitCameraController>(_scene.get());
-        _camera->set_distance(2.5f);
-        _camera->set_angles(0.4f, 0.3f);
+        _camera->reset_view();
+        _scene->set_reset_view_callback([this] { reset_view(); });
         set_input_handler(_camera);
 
         // Set initial projection
@@ -216,8 +222,15 @@ class MeshViewerWindow : public viz::glfw::vulkan::Window {
         viz::glfw::vulkan::Window::dispatch_mouse(e);
     }
 
+    // Back to the initial view: the whole scene.
+    void reset_view() { _camera->reset_view(viz::world_bounding_box(_scene->root())); }
+
     void dispatch_key(const viz::KeyEvent &e) override {
         if (ImGui::GetCurrentContext() && ImGui::GetIO().WantCaptureKeyboard) {
+            return;
+        }
+        if (e.type == viz::KeyEvent::Type::Press && e.key == GLFW_KEY_HOME) {
+            reset_view();
             return;
         }
         viz::glfw::vulkan::Window::dispatch_key(e);

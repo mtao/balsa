@@ -211,8 +211,13 @@ static bool draw_object_node(scene_graph::Object &obj,
             ImGui::EndMenu();
         }
 
-        // "Look Through" for Camera objects
-        if (obj.find_feature<scene_graph::Camera>()) {
+        // "Look Through" for Camera objects; others can become one.
+        if (!obj.find_feature<scene_graph::Camera>()) {
+            if (ImGui::MenuItem("Make Camera")) {
+                scene.make_camera(obj); // the viewport's lens
+                changed = true;
+            }
+        } else {
             bool is_active = (&obj == &scene.active_camera_object());
             if (is_active) {
                 if (ImGui::MenuItem("Back to Viewport")) {

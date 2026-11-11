@@ -52,6 +52,18 @@ class OrbitCameraController : public InputHandler {
     // the box's size.  Empty boxes are ignored.
     auto frame(const geometry::BoundingBox<float, 3> &box) -> void;
 
+    // Where reset_view() goes when there is nothing to frame.
+    struct Home {
+        scene_graph::Vec3f center{ 0.0f, 0.0f, 0.0f };
+        float distance = 2.5f;
+        float theta = 0.4f;
+        float phi = 0.3f;
+    };
+    Home home;
+    // The initial view: frames box (e.g. the scene's bounds) or, if it is
+    // empty, returns to home.  Switches to the viewport camera.
+    auto reset_view(const geometry::BoundingBox<float, 3> &box = {}) -> void;
+
     auto distance() const -> float { return _distance; }
     auto center() const -> const scene_graph::Vec3f & { return _center; }
     auto theta() const -> float { return _theta; }

@@ -2359,7 +2359,8 @@ TEST_CASE("controls_camera_panels", "[controls][camera]") {
     // The viewport has a few settings in the Scene tab.
     const ctl::PanelContext scene_ctx{&scene, nullptr};
     const auto viewport = build(scene_ctx, "scene", "scene.viewport");
-    CHECK(labels(viewport) == std::vector<std::string>{"Field of View", "Exposure (EV)"});
+    CHECK(labels(viewport)
+          == std::vector<std::string>{"New Camera from View", "Field of View", "Exposure (EV)"});
     std::get<ctl::FloatInput>(property(viewport, "Exposure (EV)")->widget).set(1.0f);
     CHECK(scene.default_camera_object().find_feature<sg::Camera>()->exposure == 1.0f);
 
@@ -2394,6 +2395,88 @@ TEST_CASE("controls_camera_panels", "[controls][camera]") {
     CHECK(camera.far_plane() == 20.0f);
     CHECK(camera.near_plane() == Catch::Approx(0.1f));
     CHECK(std::get<ctl::ReadOnlyText>(property(layout, "Aspect")->widget).get() == "2.000");
+}
+
+TEST_CASE("cameras_from_the_viewport", "[camera]") {
+    namespace sg = balsa::scene_graph;
+    namespace ctl = balsa::visualization::controls;
+    balsa::visualization::vulkan::MeshScene scene;
+    auto &viewport = *scene.default_camera_object().find_feature<sg::Camera>();
+    viewport.set_perspective(0.9f, 1.5f, 0.2f, 300.0f);
+    viewport.exposure = 1.5f;
+    scene.look_at(sg::Vec3f{1.0f, 2.0f, 3.0f}, sg::Vec3f{0.0f, 0.0f, 0.0f}, sg::Vec3f{0.0f, 1.0f, 0.0f});
+    const auto same_lens = [&](const sg::Camera &camera) {
+        CHECK(camera.fov_y() == Catch::Approx(0.9f));
+        CHECK(camera.near_plane() == Catch::Approx(0.2f));
+        CHECK(camera.far_plane() == Catch::Approx(300.0f));
+        CHECK(camera.fov_axis() == viewport.fov_axis());
+        CHECK(camera.exposure == 1.5f);
+    };
+    const auto same_pose = [&](const sg::Object &obj) {
+        const auto diff = (obj.world_transform().to_matrix()
+                           - scene.default_camera_object().world_transform().to_matrix())
+                              .eval();
+        CHECK(zipper::as_array(diff).abs().sum() < 1e-4f);
+    };
+
+    // New Camera from View (the Viewport panel's button), also under a
+    // moved parent.
+    ctl::register_builtin_panels();
+    const ctl::PanelContext ctx{&scene, nullptr};
+    const auto panels = ctl::available_panels(ctx, "scene");
+    const auto it = std::ranges::find(panels, std::string_view("scene.viewport"),
+                                      [](const ctl::Panel *p) -> std::string_view { return p->id; });
+    REQUIRE(it != panels.end());
+    const auto layout = (*it)->build_layout(ctx);
+    const auto children = scene.root().children_count();
+    layout.for_each_property([](const ctl::Property &p) {
+        if (p.label == "New Camera from View") std::get<ctl::Button>(p.widget).on_click();
+    });
+    REQUIRE(scene.root().children_count() == children + 1);
+    auto &added = *scene.root().children().back();
+    REQUIRE(added.find_feature<sg::Camera>());
+    same_lens(*added.find_feature<sg::Camera>());
+    same_pose(added);
+
+    auto &rig = scene.root().add_child("rig");
+    rig.set_translation(sg::Vec3f{5.0f, 0.0f, 0.0f});
+    auto &child = scene.add_camera_from_view(&rig);
+    CHECK(child.parent() == &rig);
+    same_pose(child);
+
+    // Make Camera: an existing object keeps its transform.
+    auto &empty = scene.root().add_child("empty");
+    empty.set_translation(sg::Vec3f{0.0f, 4.0f, 0.0f});
+    auto &camera = scene.make_camera(empty);
+    same_lens(camera);
+    CHECK(empty.translation() == sg::Vec3f{0.0f, 4.0f, 0.0f});
+    CHECK(&scene.make_camera(empty) == &camera); // already one
+}
+
+TEST_CASE("reset_view", "[camera]") {
+    namespace sg = balsa::scene_graph;
+    namespace vk = balsa::visualization::vulkan;
+    vk::MeshScene scene;
+    vk::OrbitCameraController controller(&scene);
+
+    // Nothing to frame: back home, on the viewport camera.
+    auto &other = scene.root().add_child("other camera");
+    other.emplace_feature<sg::Camera>();
+    scene.set_active_camera(&other);
+    controller.set_distance(9.0f);
+    controller.set_center(sg::Vec3f{1.0f, 1.0f, 1.0f});
+    controller.reset_view();
+    CHECK(scene.is_default_camera_active());
+    CHECK(controller.distance() == Catch::Approx(controller.home.distance));
+    CHECK(controller.center() == controller.home.center);
+    CHECK(controller.theta() == Catch::Approx(controller.home.theta));
+
+    // A box is framed: centred on it.
+    balsa::geometry::BoundingBox<float, 3> box;
+    box.expand(sg::Vec3f{4.0f, 0.0f, 0.0f});
+    box.expand(sg::Vec3f{6.0f, 2.0f, 2.0f});
+    controller.reset_view(box);
+    CHECK((controller.center() - sg::Vec3f{5.0f, 1.0f, 1.0f}).norm() < 1e-5f);
 }
 
 TEST_CASE("navigating_leaves_a_scene_camera", "[camera]") {
