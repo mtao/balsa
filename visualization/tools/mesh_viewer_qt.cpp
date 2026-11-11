@@ -96,8 +96,7 @@ namespace {
             // ── Set up orbit camera ──────────────────────────────────────
             _camera =
                 std::make_shared<vk_viz::OrbitCameraController>(_scene.get());
-            _camera->set_distance(2.5f);
-            _camera->set_angles(0.4f, 0.3f);
+            _camera->reset_view();
             // Touchpad twists are easy to trigger while pinching.
             _camera->touchpad_roll = false;
             _vk_window->set_input_handler(_camera);
@@ -225,6 +224,14 @@ namespace {
 
             // ── View menu ────────────────────────────────────────────────
             QMenu *view_menu = menuBar()->addMenu(tr("&View"));
+            QAction *reset_view = view_menu->addAction(tr("&Reset View"));
+            reset_view->setShortcut(Qt::Key_Home);
+            reset_view->setToolTip(tr("Back to the initial view: the whole scene"));
+            connect(reset_view, &QAction::triggered, this, [this] -> void {
+                _camera->reset_view(viz::world_bounding_box(_scene->root()));
+                _vk_window->requestUpdate();
+            });
+            view_menu->addSeparator();
             view_menu->addAction(_outliner_dock->toggleViewAction());
             view_menu->addAction(_controls_dock->toggleViewAction());
 

@@ -33,6 +33,21 @@ auto OrbitCameraController::set_roll(float roll) -> void {
     apply();
 }
 
+auto OrbitCameraController::reset_view(const geometry::BoundingBox<float, 3> &box) -> void {
+    if (!box.is_empty()) {
+        frame(box);
+        return;
+    }
+    if (!_scene) return;
+    _scene->set_active_camera(nullptr);
+    _center = home.center;
+    _distance = home.distance;
+    _theta = home.theta;
+    _phi = std::clamp(home.phi, -_max_phi, _max_phi);
+    _roll = 0.0f;
+    apply();
+}
+
 auto OrbitCameraController::frame(const geometry::BoundingBox<float, 3> &box) -> void {
     if (!_scene || box.is_empty()) return;
     _scene->set_active_camera(nullptr);

@@ -1,5 +1,6 @@
 #include "balsa/visualization/vulkan/imgui/mesh_controls_panel.hpp"
 #include "balsa/visualization/vulkan/imgui/controls.hpp"
+#include "balsa/visualization/ObjectKind.hpp"
 #include "balsa/scene_graph/Camera.hpp"
 #include "balsa/scene_graph/Light.hpp"
 #include "balsa/scene_graph/BasicShading.hpp"
@@ -18,10 +19,20 @@ namespace balsa::visualization::vulkan::imgui {
 
 
 
-static const char *icon_for_object(const scene_graph::Object &obj) {
-    if (obj.find_feature<scene_graph::Camera>()) return "[C]";
-    if (obj.find_feature<scene_graph::MeshInstance>()) return "[M]";
-    return "[O]"; // Empty / generic object
+// The glyphs of the object's kinds (one per feature), each its text
+// fallback when the glyph font is not loaded.
+static std::string icon_for_object(const scene_graph::Object &obj) {
+    const auto shown = [](const ObjectKind &kind) -> std::string_view {
+        const std::string_view glyph = kind.glyph;
+        if (glyph.size() != 3) return kind.fallback; // three-byte UTF-8: the BMP
+        const auto byte = [&](std::size_t i) { return static_cast<ImWchar>(glyph[i]) & 0x3F; };
+        const auto codepoint = static_cast<ImWchar>(
+            ((static_cast<ImWchar>(glyph[0]) & 0x0F) << 12) | (byte(1) << 6) | byte(2));
+        return ImGui::GetFont()->IsGlyphInFont(codepoint) ? glyph : std::string_view(kind.fallback);
+    };
+    std::string icons;
+    for (const auto *kind : kinds_of(obj)) icons += shown(*kind);
+    return icons;
 }
 
 // ── Ancestor check (for drag-drop loop prevention) ──────────────────
@@ -95,7 +106,7 @@ static bool draw_object_node(scene_graph::Object &obj,
     }
 
     // Build label: icon + name
-    const char *icon = icon_for_object(obj);
+    const auto icon = icon_for_object(obj);
 
     // If this node is being renamed inline, show InputText instead
     bool is_renaming = (state.renaming_object == &obj);
@@ -128,10 +139,10 @@ static bool draw_object_node(scene_graph::Object &obj,
                              && (&obj == &scene.active_camera_object());
         if (is_active_cam) {
             std::snprintf(
-                label, sizeof(label), "%s %s (active)", icon, obj.name.c_str());
+                label, sizeof(label), "%s %s (active)", icon.c_str(), obj.name.c_str());
         } else {
             std::snprintf(
-                label, sizeof(label), "%s %s", icon, obj.name.c_str());
+                label, sizeof(label), "%s %s", icon.c_str(), obj.name.c_str());
         }
         node_open = ImGui::TreeNodeEx(label, flags);
 
@@ -148,7 +159,7 @@ static bool draw_object_node(scene_graph::Object &obj,
         state.drag_source = &obj;
         ImGui::SetDragDropPayload(
             "SCENE_OBJECT", &state.drag_source, sizeof(scene_graph::Object *));
-        ImGui::Text("%s %s", icon_for_object(obj), obj.name.c_str());
+        ImGui::Text("%s %s", icon_for_object(obj).c_str(), obj.name.c_str());
         ImGui::EndDragDropSource();
     }
 
@@ -202,11 +213,16 @@ static bool draw_object_node(scene_graph::Object &obj,
             ImGui::EndMenu();
         }
 
-        // "Look Through" for Camera objects
-        if (obj.find_feature<scene_graph::Camera>()) {
+        // "Look Through" for Camera objects; others can become one.
+        if (!obj.find_feature<scene_graph::Camera>()) {
+            if (ImGui::MenuItem("Make Camera")) {
+                scene.make_camera(obj); // the viewport's lens
+                changed = true;
+            }
+        } else {
             bool is_active = (&obj == &scene.active_camera_object());
             if (is_active) {
-                if (ImGui::MenuItem("Revert to Default Camera")) {
+                if (ImGui::MenuItem("Back to Viewport")) {
                     scene.set_active_camera(nullptr);
                     changed = true;
                 }

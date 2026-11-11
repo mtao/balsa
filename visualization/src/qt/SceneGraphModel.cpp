@@ -2,12 +2,16 @@
 
 #include <algorithm>
 
+#include <QFont>
+#include <QGuiApplication>
+
 // Qt defines 'emit' as a macro, which conflicts with TBB's
 // tbb::profiling::emit().  Undefine it before pulling in headers
 // that transitively include TBB (via zipper <execution>), then restore it.
 #undef emit
 
 #include "balsa/scene_graph/Object.hpp"
+#include "balsa/visualization/ObjectKind.hpp"
 #include "balsa/scene_graph/Camera.hpp"
 #include "balsa/scene_graph/MeshInstance.hpp"
 
@@ -98,11 +102,24 @@ QVariant SceneGraphModel::data(const QModelIndex &index, int role) const {
 
     switch (index.column()) {
     case ColName:
-        if (role == Qt::DisplayRole || role == Qt::EditRole) {
-            return QString::fromStdString(obj->name);
+        if (role == Qt::EditRole) return QString::fromStdString(obj->name);
+        if (role == Qt::DisplayRole) {
+            // The glyphs of the object's kinds (one per feature), then its name.
+            QString text;
+            for (const auto *kind : visualization::kinds_of(*obj)) {
+                text += QString::fromStdString(kind->glyph);
+            }
+            return text + ' ' + QString::fromStdString(obj->name);
         }
-        if (role == Qt::DecorationRole) {
-            return const_cast<SceneGraphModel *>(this)->icon_for_object(obj);
+        if (role == Qt::FontRole) {
+            // The glyph font as a fallback: only for characters the item
+            // font lacks.
+            QFont font = QGuiApplication::font();
+            font.setFamilies({font.family(),
+                              QString::fromUtf8(visualization::glyph_font_family.data(),
+                                                static_cast<qsizetype>(
+                                                    visualization::glyph_font_family.size()))});
+            return font;
         }
         break;
 
@@ -333,29 +350,6 @@ int SceneGraphModel::row_of(sg::Object *obj) const {
     const auto &siblings = obj->parent()->children();
     const auto it = std::ranges::find(siblings, obj, &std::unique_ptr<sg::Object>::get);
     return it == siblings.end() ? -1 : static_cast<int>(it - siblings.begin());
-}
-
-QIcon SceneGraphModel::icon_for_object(sg::Object *obj) const {
-    if (!obj) return {};
-
-    // Use built-in standard pixmap icons as simple type indicators.
-    // Camera feature → "camera" style icon
-    // MeshInstance feature → "mesh" style icon
-    // Neither → generic "empty" style icon
-    //
-    // For now we return empty QIcons.  A production build would load
-    // themed SVG/PNG icons from Qt resources.  The model is structured
-    // to support that -- just replace the return values here.
-    if (obj->find_feature<sg::Camera>()) {
-        // Camera icon placeholder
-        return QIcon::fromTheme(QStringLiteral("camera-video"));
-    }
-    if (obj->find_feature<sg::MeshInstance>()) {
-        // Mesh icon placeholder
-        return QIcon::fromTheme(QStringLiteral("application-x-blender"));
-    }
-    // Empty/transform node
-    return QIcon::fromTheme(QStringLiteral("folder"));
 }
 
 int SceneGraphModel::child_count(sg::Object *obj) {

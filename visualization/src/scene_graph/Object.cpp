@@ -122,6 +122,10 @@ void Object::set_from_transform(const AffineTransformf &xf) {
     invalidate();
 }
 
+void Object::set_world_transform(const AffineTransformf &xf) {
+    set_from_transform(_parent ? AffineTransformf(_parent->world_transform().inverse() * xf) : xf);
+}
+
 // ── Cached world state ──────────────────────────────────────────────
 
 void Object::set_visible(bool visible) {

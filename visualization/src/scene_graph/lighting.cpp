@@ -42,9 +42,7 @@ auto resolve_lighting(const Object &root, const Camera &camera) -> ResolvedLight
 }
 
 auto place_light(Object &obj, Light::Shape shape, const AffineTransformf &world_pose) -> Light & {
-    const auto *parent = obj.parent();
-    obj.set_from_transform(parent ? (parent->world_transform().inverse() * world_pose)
-                                  : world_pose);
+    obj.set_world_transform(world_pose);
     auto &light = obj.emplace_feature<Light>(shape);
     if (!std::holds_alternative<Light::Directional>(light.shape)) {
         // Candela: comparable to a directional light of 1 a few units away.

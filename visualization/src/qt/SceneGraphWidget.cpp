@@ -262,13 +262,17 @@ void SceneGraphWidget::on_context_menu(const QPoint &pos) {
     QAction *delete_action = nullptr;
     QAction *duplicate_action = nullptr;
     QAction *look_through_action = nullptr;
+    QAction *make_camera_action = nullptr;
     QAction *revert_camera_action = nullptr;
 
     if (obj) {
-        // Camera-specific: Look Through / Revert
-        if (obj->find_feature<sg::Camera>()) {
+        // Camera-specific: Look Through / Revert; others can become one.
+        if (!obj->find_feature<sg::Camera>()) {
+            make_camera_action = menu.addAction("Make Camera");
+            menu.addSeparator();
+        } else {
             look_through_action = menu.addAction("Look Through Camera");
-            revert_camera_action = menu.addAction("Revert to Default Camera");
+            revert_camera_action = menu.addAction("Back to Viewport");
             menu.addSeparator();
         }
 
@@ -291,7 +295,17 @@ void SceneGraphWidget::on_context_menu(const QPoint &pos) {
                                                  &std::pair<QAction *, sg::Light::Shape>::first);
                it != light_actions.end()) {
         on_add_light(it->second, selected_object());
+    } else if (chosen == make_camera_action && obj) {
+        if (_scene) {
+            _scene->make_camera(*obj); // the viewport's lens
+        } else {
+            obj->emplace_feature<sg::Camera>();
+        }
+        refresh();          // the icon changes
+        select_object(obj); // shows the camera's parameters
+        emit scene_changed();
     } else if (chosen == look_through_action && obj) {
+        select_object(obj); // shows the camera's parameters
         emit camera_activated(obj);
     } else if (chosen == revert_camera_action && obj) {
         emit camera_activated(nullptr);

@@ -106,6 +106,9 @@ class Object {
     // Accumulated world transform: product of all ancestors' local
     // transforms, from root down to (and including) this node.
     const AffineTransformf &world_transform() const;
+    // Sets the local transform so world_transform() becomes xf (as
+    // set_from_transform, in the parent's space).
+    void set_world_transform(const AffineTransformf &xf);
 
     // ── Hierarchy ───────────────────────────────────────────────────
 
@@ -161,7 +164,7 @@ class Object {
 
     // If true, this Object cannot be deleted or detached from its parent
     // (it is still shown and selectable).  Used for scene fixtures such as
-    // the default camera.
+    // the light collection.
     bool permanent = false;
 
   private:

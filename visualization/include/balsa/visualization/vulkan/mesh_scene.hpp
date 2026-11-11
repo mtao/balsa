@@ -110,7 +110,8 @@ class MeshScene : public SceneBase {
     scene_graph::Object &camera_object();
     const scene_graph::Object &camera_object() const;
 
-    // The default (permanent, hidden) camera Object.
+    // The viewport camera: what you navigate with.  Owned by the scene but
+    // not part of its graph (not under root(), so not in scene trees).
     scene_graph::Object &default_camera_object() {
         return *_default_camera_object;
     }
@@ -193,12 +194,20 @@ class MeshScene : public SceneBase {
     // Adds an Object with a Light of shape's type under parent (the light
     // collection by default), at the active camera's pose so it lights
     // what is in view.
+    // Gives obj a Camera (if it has none) with the viewport's lens: field
+    // of view and axis, clipping and exposure.  obj keeps its transform.
+    scene_graph::Camera &make_camera(scene_graph::Object &obj);
+    // A new camera under parent (the root by default) at the viewport's
+    // pose, with its lens.
+    scene_graph::Object &add_camera_from_view(scene_graph::Object *parent = nullptr);
+
     scene_graph::Object &add_light(scene_graph::Light::Shape shape,
                                    scene_graph::Object *parent = nullptr);
 
   private:
     // Scene graph
     scene_graph::Object _scene_root;
+    scene_graph::Object _viewport{"Viewport"};
     scene_graph::Object *_default_camera_object = nullptr;
     scene_graph::Object *_active_camera_object = nullptr;
     scene_graph::Camera *_default_camera = nullptr;

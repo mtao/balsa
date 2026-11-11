@@ -1,6 +1,5 @@
 #pragma once
 #include <QAbstractItemModel>
-#include <QIcon>
 #include <QMimeData>
 
 namespace balsa::scene_graph {
@@ -107,9 +106,6 @@ class SceneGraphModel : public QAbstractItemModel {
     void structure_changed();
 
   private:
-    // Get the icon for an Object based on its features.
-    QIcon icon_for_object(::balsa::scene_graph::Object *obj) const;
-
     // The row of an Object within its parent's children.
     int row_of(::balsa::scene_graph::Object *obj) const;
 
