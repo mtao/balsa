@@ -110,7 +110,8 @@ class MeshScene : public SceneBase {
     scene_graph::Object &camera_object();
     const scene_graph::Object &camera_object() const;
 
-    // The default (permanent, hidden) camera Object.
+    // The viewport camera: what you navigate with.  Owned by the scene but
+    // not part of its graph (not under root(), so not in scene trees).
     scene_graph::Object &default_camera_object() {
         return *_default_camera_object;
     }
@@ -199,6 +200,7 @@ class MeshScene : public SceneBase {
   private:
     // Scene graph
     scene_graph::Object _scene_root;
+    scene_graph::Object _viewport{"Viewport"};
     scene_graph::Object *_default_camera_object = nullptr;
     scene_graph::Object *_active_camera_object = nullptr;
     scene_graph::Camera *_default_camera = nullptr;

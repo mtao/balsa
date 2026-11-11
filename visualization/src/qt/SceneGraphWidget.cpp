@@ -268,7 +268,7 @@ void SceneGraphWidget::on_context_menu(const QPoint &pos) {
         // Camera-specific: Look Through / Revert
         if (obj->find_feature<sg::Camera>()) {
             look_through_action = menu.addAction("Look Through Camera");
-            revert_camera_action = menu.addAction("Revert to Default Camera");
+            revert_camera_action = menu.addAction("Back to Viewport");
             menu.addSeparator();
         }
 
@@ -292,6 +292,7 @@ void SceneGraphWidget::on_context_menu(const QPoint &pos) {
                it != light_actions.end()) {
         on_add_light(it->second, selected_object());
     } else if (chosen == look_through_action && obj) {
+        select_object(obj); // shows the camera's parameters
         emit camera_activated(obj);
     } else if (chosen == revert_camera_action && obj) {
         emit camera_activated(nullptr);

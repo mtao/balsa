@@ -21,7 +21,8 @@ class VerticalTabWidget;
 // that has at least one applicable Panel, one collapsible box per Panel.
 //
 // Widgets are built when the context (scene / selection) changes or when
-// the set of applicable panels changes; otherwise edits only re-read values.
+// the set of applicable panels changes; otherwise values are re-read after
+// edits and periodically (skipping widgets being edited).
 class ControlsWidget : public QWidget {
     Q_OBJECT
 
@@ -32,8 +33,11 @@ class ControlsWidget : public QWidget {
     void set_scene(::balsa::visualization::vulkan::MeshScene *scene);
     void set_selected_object(::balsa::scene_graph::Object *obj);
 
-    // Re-read every value from the model (call after external changes).
+    // Re-read every value from the model.
     void refresh();
+    // Rebuild if the applicable panels changed, else refresh.  Runs
+    // periodically, so external scene changes show up.
+    void sync();
 
   signals:
     void scene_changed();

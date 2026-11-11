@@ -1,6 +1,15 @@
 #include "balsa/visualization/vulkan/imgui_integration.hpp"
+#include "balsa/visualization/ObjectKind.hpp"
 #include "balsa/visualization/vulkan/film.hpp"
 #include "balsa/visualization/vulkan/logging.hpp"
+
+#include <optional>
+#include <string>
+#include <string_view>
+
+#if defined(BALSA_VISUALIZATION_FONTCONFIG)
+#include <fontconfig/fontconfig.h>
+#endif
 
 #include <imgui.h>
 #include <imgui_impl_vulkan.h>
@@ -58,6 +67,51 @@ ImGuiIntegration::~ImGuiIntegration() {
 // init
 // ---------------------------------------------------------------------------
 
+namespace {
+    // The installed file of the font family (exactly), if any.
+    auto find_font_file([[maybe_unused]] std::string_view family) -> std::optional<std::string> {
+#if defined(BALSA_VISUALIZATION_FONTCONFIG)
+        const std::string name(family);
+        FcPattern *pattern = FcNameParse(reinterpret_cast<const FcChar8 *>(name.c_str()));
+        if (!pattern) return std::nullopt;
+        FcConfigSubstitute(nullptr, pattern, FcMatchPattern);
+        FcDefaultSubstitute(pattern);
+        FcResult result{};
+        FcPattern *match = FcFontMatch(nullptr, pattern, &result);
+        FcPatternDestroy(pattern);
+        if (!match) return std::nullopt;
+        // fontconfig always matches something: keep only the family asked for.
+        std::optional<std::string> path;
+        FcChar8 *matched_family = nullptr;
+        FcChar8 *file = nullptr;
+        if (FcPatternGetString(match, FC_FAMILY, 0, &matched_family) == FcResultMatch
+            && name == reinterpret_cast<const char *>(matched_family)
+            && FcPatternGetString(match, FC_FILE, 0, &file) == FcResultMatch) {
+            path = reinterpret_cast<const char *>(file);
+        }
+        FcPatternDestroy(match);
+        return path;
+#else
+        return std::nullopt;
+#endif
+    }
+
+    // Merges the scene tree's glyph font into the default font, if installed.
+    auto add_glyph_font(ImGuiIO &io) -> void {
+        const auto path = find_font_file(glyph_font_family);
+        if (!path) {
+            logger()->debug("ImGuiIntegration: '{}' not found; scene tree icons fall back to text",
+                            glyph_font_family);
+            return;
+        }
+        io.Fonts->AddFontDefault();
+        ImFontConfig config;
+        config.MergeMode = true;
+        config.GlyphMinAdvanceX = 13.0f; // monospaced icons, the default font's size
+        io.Fonts->AddFontFromFileTTF(path->c_str(), 13.0f, &config);
+    }
+} // namespace
+
 void ImGuiIntegration::init(Film &film, GLFWwindow *glfw_window) {
     if (is_initialized()) {
         logger()->warn(
@@ -73,6 +127,7 @@ void ImGuiIntegration::init(Film &film, GLFWwindow *glfw_window) {
     ImGuiIO &io = ImGui::GetIO();
     // Enable keyboard nav (optional, but nice default)
     io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
+    add_glyph_font(io);
 
     // --- Create descriptor pool for ImGui ---
     // ImGui needs a pool for its font texture descriptor (and any user textures).

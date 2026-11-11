@@ -569,8 +569,8 @@ auto add_light_properties(Layout &layout, FieldRef<sg::Light> light) -> void {
     }
 }
 
-// Scene tab: ambient light and exposure.  Lights are Objects, edited when
-// selected.
+// Scene tab: the ambient light.  Lights and cameras (with their exposure)
+// are Objects, edited when selected.
 auto lighting_layout(const PanelContext &ctx) -> Layout {
     Layout layout;
     auto *scene = ctx.scene;
@@ -586,17 +586,126 @@ auto lighting_layout(const PanelContext &ctx) -> Layout {
     ambient_intensity.tooltip = "Uniform light from every direction";
     ambient.add_property(std::move(ambient_intensity));
 
+    return layout;
+}
+
+// A camera's settings: field of view and exposure, plus (detailed) its
+// projection, FOV axis, clipping and aspect.
+auto add_camera_properties(Layout &layout, FieldRef<sg::Camera> camera, bool detailed) -> void {
+    const auto perspective = [camera] {
+        const auto *c = camera();
+        return c && c->projection_type() == sg::Camera::Projection::Perspective;
+    };
+    // Perspective parameters are set together; aspect follows the window.
+    const auto set_perspective = [camera](auto edit) {
+        if (auto *c = camera()) {
+            float fov = c->fov_y();
+            float near = c->near_plane();
+            float far = c->far_plane();
+            edit(fov, near, far);
+            c->set_perspective(fov, c->aspect(), near, far);
+        }
+    };
+
+    if (detailed) {
+        layout.add_property(make_property(
+            "Projection", ReadOnlyText{.get = [perspective] {
+                return std::string(perspective() ? "Perspective" : "Orthographic");
+            }}));
+    }
+    constexpr float to_degrees = 180.0f / std::numbers::pi_v<float>;
+    auto fov = make_property(
+        "Field of View",
+        FloatInput{.get = [camera] { return camera() ? camera()->fov_y() * to_degrees : 0.0f; },
+                   .set = [set_perspective](const float &degrees) {
+                       set_perspective([&](float &f, float &, float &) { f = degrees / to_degrees; });
+                   },
+                   .min = 1.0f,
+                   .max = 170.0f,
+                   .step = 1.0f,
+                   .display_decimals = 1,
+                   .use_slider = true});
+    fov.tooltip = "Degrees";
+    fov.visible_when = perspective;
+    layout.add_property(std::move(fov));
+
+    if (detailed) {
+        auto fov_axis = make_property(
+            "FOV Axis",
+            ChoiceInput{.options = [] { return std::vector<std::string>{"Vertical", "Shorter Side"}; },
+                        .get_index = [camera] {
+                            const auto *c = camera();
+                            return c ? static_cast<int>(c->fov_axis()) : 0;
+                        },
+                        .set_index = [camera](const int &i) {
+                            if (auto *c = camera(); c && (i == 0 || i == 1)) {
+                                c->set_fov_axis(static_cast<sg::Camera::FovAxis>(i));
+                            }
+                        }});
+        fov_axis.tooltip = "Shorter Side keeps what fits in view fitting in portrait and landscape";
+        fov_axis.visible_when = perspective;
+        layout.add_property(std::move(fov_axis));
+
+        for (auto [label, is_near] : {std::pair{"Near", true}, std::pair{"Far", false}}) {
+            auto clip = make_property(
+                label,
+                FloatInput{.get = [camera, is_near] {
+                               const auto *c = camera();
+                               return c ? (is_near ? c->near_plane() : c->far_plane()) : 0.0f;
+                           },
+                           .set = [set_perspective, is_near](const float &v) {
+                               set_perspective([&](float &, float &near, float &far) {
+                                   (is_near ? near : far) = v;
+                               });
+                           },
+                           .min = 1e-4f,
+                           .max = 1e6f,
+                           .step = 0.01f,
+                           .display_decimals = 4});
+            clip.tooltip = "Clipping distance";
+            clip.visible_when = perspective;
+            layout.add_property(std::move(clip));
+        }
+        layout.add_property(make_property(
+            "Aspect", ReadOnlyText{.get = [camera] {
+                const auto *c = camera();
+                return c ? std::format("{:.3f}", c->aspect()) : std::string();
+            }}));
+    }
+
     auto exposure = make_property(
         "Exposure (EV)",
         float_input(
-            [scene]() -> float * {
-                auto *camera = scene->active_camera_object().find_feature<sg::Camera>();
-                return camera ? &camera->exposure : nullptr;
+            [camera]() -> float * {
+                auto *c = camera();
+                return c ? &c->exposure : nullptr;
             },
             -10.0f, 10.0f, 0.1f, true));
-    exposure.tooltip = "Brightness of lit surfaces in stops (of the active camera)";
+    exposure.tooltip = "Brightness of lit surfaces in stops";
     layout.add_property(std::move(exposure));
+}
 
+// Object tab: a scene camera.  Right-click "Look Through Camera" in the
+// scene tree to render through it.
+auto camera_layout(const PanelContext &ctx) -> Layout {
+    Layout layout;
+    auto *obj = ctx.active_object;
+    if (auto *scene = ctx.scene) {
+        auto move = button_property("Move to Viewport", [scene, obj] {
+            obj->set_world_transform(scene->default_camera_object().world_transform());
+        });
+        move.tooltip = "Place the camera where the viewport is looking from";
+        layout.add_property(std::move(move));
+    }
+    add_camera_properties(layout, [obj] { return obj->find_feature<sg::Camera>(); }, true);
+    return layout;
+}
+
+// Scene tab: the viewport camera you navigate with.
+auto viewport_layout(const PanelContext &ctx) -> Layout {
+    Layout layout;
+    auto *camera = &ctx.scene->default_camera_object();
+    add_camera_properties(layout, [camera] { return camera->find_feature<sg::Camera>(); }, false);
     return layout;
 }
 
@@ -629,6 +738,9 @@ auto has_lit_shading(const PanelContext &c) -> bool {
     return shading && is_lit(*shading);
 }
 auto has_scene(const PanelContext &c) -> bool { return c.scene != nullptr; }
+auto has_active_camera(const PanelContext &c) -> bool {
+    return c.active_object && c.active_object->find_feature<sg::Camera>();
+}
 auto has_active_light(const PanelContext &c) -> bool {
     return c.active_object && c.active_object->find_feature<sg::Light>();
 }
@@ -672,6 +784,12 @@ auto register_builtin_panels() -> void {
                          .label = "Material Response",
                          .is_available = has_lit_shading,
                          .build_layout = for_active_shading(material_layout) });
+        register_panel({ .id = "object.camera",
+                         .tab_id = "object",
+                         .sort_key = 20,
+                         .label = "Camera",
+                         .is_available = has_active_camera,
+                         .build_layout = camera_layout });
         register_panel({ .id = "object.light",
                          .tab_id = "object",
                          .sort_key = 20,
@@ -684,6 +802,12 @@ auto register_builtin_panels() -> void {
                          .label = "Lighting",
                          .is_available = has_scene,
                          .build_layout = lighting_layout });
+        register_panel({ .id = "scene.viewport",
+                         .tab_id = "scene",
+                         .sort_key = 10,
+                         .label = "Viewport",
+                         .is_available = has_scene,
+                         .build_layout = viewport_layout });
         return true;
     }();
     (void)once;

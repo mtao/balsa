@@ -2,6 +2,7 @@
 #include "balsa/visualization/qt/vertical_tab_widget.hpp"
 #include "balsa/visualization/qt/zipper_compat.hpp"
 
+#include <QAbstractItemView>
 #include <QApplication>
 #include <QCheckBox>
 #include <QColorDialog>
@@ -105,6 +106,14 @@ ControlsWidget::ControlsWidget(QWidget *parent) : QWidget(parent) {
     m_root = new QVBoxLayout(this);
     m_root->setContentsMargins(0, 0, 0, 0);
     rebuild();
+
+    // The scene also changes outside these controls (e.g. the camera is
+    // orbited, objects are added): follow it.
+    auto *timer = new QTimer(this);
+    connect(timer, &QTimer::timeout, this, [this] {
+        if (isVisible()) sync();
+    });
+    timer->start(100);
 }
 
 ControlsWidget::~ControlsWidget() = default;
@@ -127,6 +136,14 @@ auto ControlsWidget::applicable_panels() const -> std::vector<std::string> {
         }
     }
     return ids;
+}
+
+void ControlsWidget::sync() {
+    if (applicable_panels() != m_panel_signature) {
+        rebuild();
+    } else {
+        refresh();
+    }
 }
 
 void ControlsWidget::refresh() {
@@ -351,6 +368,7 @@ auto ControlsWidget::build_property(const ctl::Property &prop, QWidget *parent)
                                 after_edit();
                             });
                     m_refreshers.push_back([s, &v] {
+                        if (s->hasFocus()) return; // don't clobber typing
                         QSignalBlocker b(s);
                         s->setValue(v.get());
                     });
@@ -376,6 +394,7 @@ auto ControlsWidget::build_property(const ctl::Property &prop, QWidget *parent)
                             after_edit();
                         });
                 m_refreshers.push_back([s, value, &v] {
+                    if (s->isSliderDown()) return; // being dragged
                     QSignalBlocker b(s);
                     const float x = v.get();
                     s->setValue(static_cast<int>(std::lround(
@@ -403,8 +422,10 @@ auto ControlsWidget::build_property(const ctl::Property &prop, QWidget *parent)
                 m_refreshers.push_back([spins, &v] {
                     const auto x = v.get();
                     for (int i = 0; i < 3; ++i) {
-                        QSignalBlocker b(spins[static_cast<std::size_t>(i)]);
-                        spins[static_cast<std::size_t>(i)]->setValue(x(i));
+                        auto *spin = spins[static_cast<std::size_t>(i)];
+                        if (spin->hasFocus()) continue; // don't clobber typing
+                        QSignalBlocker b(spin);
+                        spin->setValue(x(i));
                     }
                 });
                 return w;
@@ -435,6 +456,7 @@ auto ControlsWidget::build_property(const ctl::Property &prop, QWidget *parent)
                             after_edit();
                         });
                 m_refreshers.push_back([c, &v] {
+                    if (c->view()->isVisible()) return; // popup open
                     QSignalBlocker b(c);
                     fill_combo(c, v);
                 });

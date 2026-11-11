@@ -11,6 +11,8 @@
 #include <balsa/scene_graph/MeshInstance.hpp>
 #include <balsa/scene_graph/MeshRenderer.hpp>
 #include <balsa/scene_graph/lighting.hpp>
+#include <balsa/visualization/ObjectKind.hpp>
+#include <balsa/visualization/vulkan/orbit_camera_controller.hpp>
 #include <balsa/scene_graph/Object.hpp>
 #include <balsa/scene_graph/types.hpp>
 #include <balsa/visualization/image_io.hpp>
@@ -2290,12 +2292,12 @@ TEST_CASE("controls_lighting_panels", "[controls][lighting]") {
 
     const ctl::PanelContext ctx{&scene, nullptr};
     const auto panels = ctl::available_panels(ctx, "scene");
-    REQUIRE(panels.size() == 1);
-    const auto layout = panels.front()->build_layout(ctx);
+    const auto lighting = std::ranges::find(panels, std::string_view("scene.lighting"),
+                                            [](const ctl::Panel *p) -> std::string_view { return p->id; });
+    REQUIRE(lighting != panels.end());
+    const auto layout = (*lighting)->build_layout(ctx);
     std::get<ctl::FloatInput>(find(layout, "Ambient", "Intensity")->widget).set(0.5f);
     CHECK(scene.environment().ambient_intensity == 0.5f);
-    std::get<ctl::FloatInput>(find(layout, "", "Exposure (EV)")->widget).set(-1.0f);
-    CHECK(scene.active_camera().exposure == -1.0f);
 
     // A selected light is edited in the Object tab.
     auto &lamp = scene.add_light(sg::Light::Point{});
@@ -2324,13 +2326,159 @@ TEST_CASE("controls_lighting_panels", "[controls][lighting]") {
           == Catch::Approx(std::numbers::pi_v<float> / 6.0f));
 }
 
+TEST_CASE("controls_camera_panels", "[controls][camera]") {
+    namespace ctl = balsa::visualization::controls;
+    namespace sg = balsa::scene_graph;
+    ctl::register_builtin_panels();
+    balsa::visualization::vulkan::MeshScene scene;
+    auto &other = scene.root().add_child("other camera");
+    auto &camera = other.emplace_feature<sg::Camera>();
+    camera.set_perspective(0.5f, 2.0f, 0.1f, 50.0f);
+
+    const auto build = [](const ctl::PanelContext &ctx, std::string_view tab, std::string_view id) {
+        const auto panels = ctl::available_panels(ctx, tab);
+        const auto it = std::ranges::find(panels, id,
+                                          [](const ctl::Panel *p) -> std::string_view { return p->id; });
+        REQUIRE(it != panels.end());
+        return (*it)->build_layout(ctx);
+    };
+    const auto labels = [](const ctl::Layout &layout) {
+        std::vector<std::string> out;
+        layout.for_each_property([&](const ctl::Property &p) { out.push_back(p.label); });
+        return out;
+    };
+    const auto property = [](const ctl::Layout &layout, std::string_view label) {
+        const ctl::Property *found = nullptr;
+        layout.for_each_property([&](const ctl::Property &p) {
+            if (p.label == label) found = &p;
+        });
+        REQUIRE(found);
+        return found;
+    };
+
+    // The viewport has a few settings in the Scene tab.
+    const ctl::PanelContext scene_ctx{&scene, nullptr};
+    const auto viewport = build(scene_ctx, "scene", "scene.viewport");
+    CHECK(labels(viewport) == std::vector<std::string>{"Field of View", "Exposure (EV)"});
+    std::get<ctl::FloatInput>(property(viewport, "Exposure (EV)")->widget).set(1.0f);
+    CHECK(scene.default_camera_object().find_feature<sg::Camera>()->exposure == 1.0f);
+
+    // Scene cameras have all of theirs in the Object tab.
+    const ctl::PanelContext ctx{&scene, &other};
+    const auto layout = build(ctx, "object", "object.camera");
+    CHECK(labels(layout)
+          == std::vector<std::string>{"Move to Viewport", "Projection", "Field of View",
+                                      "FOV Axis", "Near", "Far", "Aspect", "Exposure (EV)"});
+
+    // Move to Viewport: the camera takes the viewport's world pose, also
+    // under a moved parent.
+    auto &rig = scene.root().add_child("rig");
+    rig.set_translation(sg::Vec3f{3.0f, 0.0f, 0.0f});
+    rig.add_child(other.detach());
+    scene.look_at(sg::Vec3f{1.0f, 2.0f, 3.0f}, sg::Vec3f{0.0f, 0.0f, 0.0f}, sg::Vec3f{0.0f, 1.0f, 0.0f});
+    std::get<ctl::Button>(property(layout, "Move to Viewport")->widget).on_click();
+    const auto view_pose = scene.default_camera_object().world_transform().to_matrix();
+    const auto moved = other.world_transform().to_matrix();
+    CHECK(zipper::as_array((moved - view_pose).eval()).abs().sum() < 1e-4f);
+
+    // Values follow the camera, whoever changes it.
+    const auto &fov = std::get<ctl::FloatInput>(property(layout, "Field of View")->widget);
+    CHECK(fov.get() == Catch::Approx(0.5f * 180.0f / std::numbers::pi_v<float>));
+    camera.set_perspective(1.0f, 2.0f, 0.1f, 50.0f);
+    CHECK(fov.get() == Catch::Approx(180.0f / std::numbers::pi_v<float>));
+
+    // Edits keep the other perspective parameters.
+    fov.set(90.0f);
+    CHECK(camera.fov_y() == Catch::Approx(std::numbers::pi_v<float> / 2.0f));
+    std::get<ctl::FloatInput>(property(layout, "Far")->widget).set(20.0f);
+    CHECK(camera.far_plane() == 20.0f);
+    CHECK(camera.near_plane() == Catch::Approx(0.1f));
+    CHECK(std::get<ctl::ReadOnlyText>(property(layout, "Aspect")->widget).get() == "2.000");
+}
+
+TEST_CASE("navigating_leaves_a_scene_camera", "[camera]") {
+    namespace sg = balsa::scene_graph;
+    namespace vk = balsa::visualization::vulkan;
+    vk::MeshScene scene;
+    vk::OrbitCameraController controller(&scene);
+    auto &other = scene.root().add_child("other camera");
+    other.emplace_feature<sg::Camera>();
+    other.set_translation(sg::Vec3f{0.0f, 0.0f, 5.0f});
+    const auto pose = other.world_transform().to_matrix();
+
+    // Look through the scene camera, then start dragging.
+    scene.set_active_camera(&other);
+    CHECK(&scene.active_camera_object() == &other);
+    controller.on_mouse_event({.type = balsa::visualization::MouseEvent::Type::Press,
+                               .x = 10.0, .y = 10.0, .button = 0});
+
+    // Back on the viewport, which takes over the scene camera's view; the
+    // scene camera stays where it was.
+    CHECK(scene.is_default_camera_active());
+    const auto eye = scene.default_camera_object().world_transform().translation();
+    CHECK((eye - sg::Vec3f{0.0f, 0.0f, 5.0f}).norm() < 1e-3f);
+    CHECK(other.world_transform().to_matrix() == pose);
+}
+
+TEST_CASE("object_kinds", "[scene_graph][ui]") {
+    namespace sg = balsa::scene_graph;
+    namespace viz = balsa::visualization;
+    const auto kind = [](const sg::Object &obj) { return std::string_view(viz::object_kind(obj).id); };
+    sg::Object root("root");
+    auto &empty = root.add_child("empty");
+    auto &camera = root.add_child("camera");
+    camera.emplace_feature<sg::Camera>();
+    auto &mesh = root.add_child("mesh");
+    mesh.emplace_feature<sg::MeshInstance>(std::make_shared<sg::MeshGeometry>());
+    CHECK(kind(empty) == "balsa.empty");
+    CHECK(kind(camera) == "balsa.camera");
+    CHECK(kind(mesh) == "balsa.mesh");
+    CHECK(kind(root) == "balsa.group");
+    for (const auto &[shape, id] : std::views::zip(
+             sg::Light::shapes(),
+             std::array{"balsa.light.directional", "balsa.light.point", "balsa.light.spot"})) {
+        auto &light = root.add_child("light");
+        light.emplace_feature<sg::Light>(shape);
+        CHECK(kind(light) == id);
+        CHECK(viz::object_kind(light).label == std::format("{} Light", sg::Light::name(shape)));
+    }
+
+    // Every kind has a distinct three-byte glyph and a text fallback.
+    std::vector<std::string> glyphs;
+    for (const auto &entry : viz::object_kinds().all()) {
+        CHECK(entry.value().glyph.size() == 3);
+        CHECK_FALSE(entry.value().fallback.empty());
+        glyphs.push_back(entry.value().glyph);
+    }
+    std::ranges::sort(glyphs);
+    CHECK(std::ranges::unique(glyphs).begin() == glyphs.end());
+
+    // A light with children is still a light (priority, not order).
+    auto &lamp = root.add_child("lamp");
+    lamp.emplace_feature<sg::Light>(sg::Light::Point{});
+    lamp.add_child("shade");
+    CHECK(kind(lamp) == "balsa.light.point");
+
+    // Applications register their own kinds.
+    struct Marker : sg::AbstractFeature {};
+    auto &marked = root.add_child("marked");
+    marked.emplace_feature<Marker>();
+    viz::object_kinds().add({.id = "test.marker", .label = "Marker", .glyph = "\uF024",
+                             .fallback = "[F]", .priority = 5,
+                             .matches = [](const sg::Object &obj) {
+                                 return obj.find_feature<Marker>() != nullptr;
+                             }});
+    CHECK(kind(marked) == "test.marker");
+    CHECK(kind(mesh) == "balsa.mesh"); // higher priority still wins
+}
+
 TEST_CASE("controls_builtin_panels", "[controls]") {
     namespace ctl = balsa::visualization::controls;
     namespace sg = balsa::scene_graph;
     using balsa::visualization::vulkan::NormalSource;
     ctl::register_builtin_panels();
     ctl::register_builtin_panels(); // idempotent
-    CHECK(ctl::registered_panels().size() == 7);
+    CHECK(ctl::registered_panels().size() == 9);
     REQUIRE(ctl::registered_tabs().size() == 4);
     CHECK(ctl::registered_tabs()[1]->id == "data");
 
@@ -2506,7 +2654,11 @@ TEST_CASE("mesh_scene_lighting", "[scene_graph][lighting]") {
     CHECK(collection.parent() == &scene.root());
     CHECK(collection.permanent);
     CHECK(collection.detach() == nullptr);
-    CHECK(scene.active_camera_object().permanent);
+    // The viewport camera is not part of the graph.
+    CHECK(scene.default_camera_object().parent() == nullptr);
+    CHECK(std::ranges::none_of(scene.root().children(), [&](const auto &child) {
+        return child.get() == &scene.default_camera_object();
+    }));
 
     // New lights go to the collection unless given a parent; they start
     // at the camera, shining along the view.

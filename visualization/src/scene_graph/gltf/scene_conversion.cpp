@@ -6,6 +6,7 @@
 #include <balsa/scene_graph/BasicShading.hpp>
 #include <balsa/scene_graph/MeshRenderer.hpp>
 
+#include <balsa/scene_graph/Camera.hpp>
 #include <balsa/scene_graph/Light.hpp>
 #include <balsa/scene_graph/MeshInstance.hpp>
 
@@ -151,6 +152,7 @@ namespace {
             auto &object = parent.add_child(
                 node.name.value_or(std::format("node {}", index)));
             set_transform(object, node);
+            if (node.camera) add_camera(object, static_cast<std::size_t>(*node.camera));
 
             if (node.mesh) {
                 const auto &primitives =
@@ -172,6 +174,25 @@ namespace {
         auto errors() && -> detail::LoadErrors { return std::move(m_errors); }
 
       private:
+        // The camera the node references (load() checked the index); it
+        // looks along the node's -Z.
+        void add_camera(sg::Object &object, std::size_t index) {
+            const auto &gltf = m_document.manifest().cameras[index];
+            auto &camera = object.emplace_feature<sg::Camera>();
+            if (const auto &p = gltf.perspective) {
+                // An infinite far plane (no zfar) is not representable.
+                camera.set_perspective(static_cast<float>(p->yfov),
+                                       static_cast<float>(p->aspectRatio.value_or(1.0)),
+                                       static_cast<float>(p->znear),
+                                       static_cast<float>(p->zfar.value_or(1000.0)));
+            } else if (const auto &o = gltf.orthographic) {
+                const auto x = static_cast<float>(o->xmag);
+                const auto y = static_cast<float>(o->ymag);
+                camera.set_orthographic(-x, x, -y, y, static_cast<float>(o->znear),
+                                        static_cast<float>(o->zfar));
+            }
+        }
+
         // A light the node references (it shines along the node's -Z).
         void add_light(sg::Object &object, const Node &node) {
             const auto json = extension_json(node.extensions);

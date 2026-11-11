@@ -17,12 +17,11 @@ namespace balsa::visualization::vulkan {
 
 MeshScene::MeshScene(const shaders::ShaderLibrary &library)
   : _scene_root("Root"), _pipeline_manager(library) {
-    // Create a camera Object as a child of the root.
-    auto &cam_obj = _scene_root.add_child("Camera");
-    cam_obj.permanent = true;// scene fixture: cannot be deleted
-    _default_camera_object = &cam_obj;
-    _active_camera_object = &cam_obj;
-    _default_camera = &cam_obj.emplace_feature<scene_graph::Camera>();
+    // The viewport camera lives outside the graph; scene cameras are
+    // ordinary Objects under the root.
+    _default_camera_object = &_viewport;
+    _active_camera_object = &_viewport;
+    _default_camera = &_viewport.emplace_feature<scene_graph::Camera>();
     _default_camera->set_fov_axis(scene_graph::Camera::FovAxis::ShorterSide);
 
     auto &lights = _scene_root.add_child("Lights");
@@ -266,6 +265,8 @@ void MeshScene::set_active_camera(scene_graph::Object *cam_obj) {
         return;
     }
     _active_camera_object = cam_obj;
+    // Fill the window like the viewport.
+    cam->update_aspect(_default_camera->aspect());
 }
 
 // ── Camera helpers ───────────────────────────────────────────────────
@@ -298,6 +299,10 @@ void MeshScene::set_perspective(float fov_y, float aspect, float near, float far
 
 void MeshScene::update_aspect(float aspect) {
     _default_camera->update_aspect(aspect);
+    // A scene camera being looked through fills the window too.
+    if (auto *camera = _active_camera_object->find_feature<scene_graph::Camera>()) {
+        camera->update_aspect(aspect);
+    }
 }
 
 // ── Scene lighting ──────────────────────────────────────────────────

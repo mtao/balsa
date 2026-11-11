@@ -1,4 +1,7 @@
 #pragma once
+#include <string>
+#include <unordered_map>
+
 #include <QAbstractItemModel>
 #include <QIcon>
 #include <QMimeData>
@@ -118,6 +121,8 @@ class SceneGraphModel : public QAbstractItemModel {
     static ::balsa::scene_graph::Object *child_at(::balsa::scene_graph::Object *obj, int row);
 
     ::balsa::scene_graph::Object *_root = nullptr;
+    // By glyph (ObjectKind::glyph).
+    mutable std::unordered_map<std::string, QIcon> _glyph_icons;
 };
 
 }// namespace balsa::visualization::qt

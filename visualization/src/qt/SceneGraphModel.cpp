@@ -2,12 +2,19 @@
 
 #include <algorithm>
 
+#include <QFont>
+#include <QGuiApplication>
+#include <QPainter>
+#include <QPalette>
+#include <QPixmap>
+
 // Qt defines 'emit' as a macro, which conflicts with TBB's
 // tbb::profiling::emit().  Undefine it before pulling in headers
 // that transitively include TBB (via zipper <execution>), then restore it.
 #undef emit
 
 #include "balsa/scene_graph/Object.hpp"
+#include "balsa/visualization/ObjectKind.hpp"
 #include "balsa/scene_graph/Camera.hpp"
 #include "balsa/scene_graph/MeshInstance.hpp"
 
@@ -337,25 +344,24 @@ int SceneGraphModel::row_of(sg::Object *obj) const {
 
 QIcon SceneGraphModel::icon_for_object(sg::Object *obj) const {
     if (!obj) return {};
-
-    // Use built-in standard pixmap icons as simple type indicators.
-    // Camera feature → "camera" style icon
-    // MeshInstance feature → "mesh" style icon
-    // Neither → generic "empty" style icon
-    //
-    // For now we return empty QIcons.  A production build would load
-    // themed SVG/PNG icons from Qt resources.  The model is structured
-    // to support that -- just replace the return values here.
-    if (obj->find_feature<sg::Camera>()) {
-        // Camera icon placeholder
-        return QIcon::fromTheme(QStringLiteral("camera-video"));
+    // The kind's glyph drawn in the glyph font, in the text colour.
+    const std::string_view glyph = visualization::object_kind(*obj).glyph;
+    auto &icon = _glyph_icons[std::string(glyph)];
+    if (icon.isNull()) {
+        QFont font(QString::fromUtf8(visualization::glyph_font_family.data(),
+                                     static_cast<qsizetype>(visualization::glyph_font_family.size())));
+        constexpr int size = 32;
+        font.setPixelSize(size * 3 / 4);
+        QPixmap pixmap(size, size);
+        pixmap.fill(Qt::transparent);
+        QPainter painter(&pixmap);
+        painter.setFont(font);
+        painter.setPen(QGuiApplication::palette().color(QPalette::Text));
+        painter.drawText(pixmap.rect(), Qt::AlignCenter,
+                         QString::fromUtf8(glyph.data(), static_cast<qsizetype>(glyph.size())));
+        icon = QIcon(pixmap);
     }
-    if (obj->find_feature<sg::MeshInstance>()) {
-        // Mesh icon placeholder
-        return QIcon::fromTheme(QStringLiteral("application-x-blender"));
-    }
-    // Empty/transform node
-    return QIcon::fromTheme(QStringLiteral("folder"));
+    return icon;
 }
 
 int SceneGraphModel::child_count(sg::Object *obj) {

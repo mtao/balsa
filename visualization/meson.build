@@ -144,6 +144,7 @@ visualization_sources = [
   'src/scene_graph/Object.cpp',
   'src/scene_graph/Camera.cpp',
   'src/scene_graph/MeshRenderer.cpp',
+  'src/ObjectKind.cpp',
   'src/scene_graph/DebugView.cpp',
   'src/scene_graph/MeshGeometry.cpp',
   'src/scene_graph/BasicShading.cpp',
@@ -172,6 +173,8 @@ visualization_sources = [
 # (core checks for reflection and propagates -freflection).
 # BALSA_VISUALIZATION_GLTF marks support.
 visualization_public_args = []
+# Only for building the library itself.
+visualization_private_args = []
 if draco_dep.found()
   visualization_private_deps += draco_dep
   visualization_public_args += ['-DBALSA_VISUALIZATION_DRACO']
@@ -255,6 +258,12 @@ if get_option('imgui')
   visualization_sources += 'src/vulkan/imgui/controls.cpp'
   visualization_sources += 'src/vulkan/imgui/image_controls_panel.cpp'
   visualization_sources += imgui_backend_sources
+  # Finds the installed glyph font (scene tree icons).
+  fontconfig_dep = dependency('fontconfig', required: false)
+  if fontconfig_dep.found()
+    visualization_private_deps += fontconfig_dep
+    visualization_private_args += '-DBALSA_VISUALIZATION_FONTCONFIG'
+  endif
 endif
 
 visualization_public_deps += core_dep
@@ -265,7 +274,7 @@ include_dir = [include_directories('include')]
 visualization_lib = library('balsaVisualization', visualization_sources,
   dependencies: visualization_public_deps + visualization_private_deps,
   include_directories: include_dir + imgui_backend_inc,
-  cpp_args: embed_args + visualization_public_args)
+  cpp_args: embed_args + visualization_public_args + visualization_private_args)
 
 # For consumers: propagate public deps (including imgui shared library).
 visualization_dep = declare_dependency(link_with: visualization_lib, dependencies: visualization_public_deps, include_directories: include_dir, compile_args: visualization_public_args)

@@ -260,6 +260,68 @@ TEST_CASE("gltf_lights_punctual", "[gltf][lighting]") {
     CHECK_THAT(bad.error().message, ContainsSubstring("references no light 2"));
 }
 
+TEST_CASE("gltf_cameras", "[gltf][camera]") {
+    namespace sg = balsa::scene_graph;
+    TempDir dir;
+    const auto load = [&](std::string_view json) {
+        auto doc = gltf::load(dir.write("cameras.gltf", json));
+        REQUIRE(doc);
+        return gltf::to_object(*doc);
+    };
+    const auto object = load(
+        R"({"asset":{"version":"2.0"},"cameras":[)"
+        R"({"type":"perspective","perspective":{"yfov":0.8,"znear":0.05,"zfar":200,"aspectRatio":1.5}},)"
+        R"({"type":"perspective","perspective":{"yfov":0.6,"znear":0.1}},)"
+        R"({"type":"orthographic","orthographic":{"xmag":2,"ymag":1,"znear":0.01,"zfar":50}}],)"
+        R"("nodes":[{"name":"shot","camera":0,"translation":[0,1,5]},)"
+        R"({"name":"wide","camera":1},{"name":"top","camera":2},{"name":"plain"}]})");
+    REQUIRE(object);
+    const auto &children = (*object)->children();
+    REQUIRE(children.size() == 4);
+
+    const auto *shot = children[0]->find_feature<sg::Camera>();
+    REQUIRE(shot);
+    CHECK(shot->projection_type() == sg::Camera::Projection::Perspective);
+    CHECK(shot->fov_y() == Catch::Approx(0.8f));
+    CHECK(shot->aspect() == Catch::Approx(1.5f));
+    CHECK(shot->near_plane() == Catch::Approx(0.05f));
+    CHECK(shot->far_plane() == Catch::Approx(200.0f));
+
+    // No zfar (infinite in glTF): a large finite far plane.
+    const auto *wide = children[1]->find_feature<sg::Camera>();
+    REQUIRE(wide);
+    CHECK(wide->far_plane() == Catch::Approx(1000.0f));
+
+    const auto *top = children[2]->find_feature<sg::Camera>();
+    REQUIRE(top);
+    CHECK(top->projection_type() == sg::Camera::Projection::Orthographic);
+    CHECK(top->near_plane() == Catch::Approx(0.01f));
+    CHECK(top->far_plane() == Catch::Approx(50.0f));
+    CHECK(children[3]->find_feature<sg::Camera>() == nullptr);
+
+    // A node referencing a missing camera is an error.
+    const auto bad = gltf::load(
+        dir.write("bad.gltf", R"({"asset":{"version":"2.0"},"nodes":[{"camera":0}]})"));
+    REQUIRE_FALSE(bad);
+    INFO(bad.error().message);
+    CHECK_THAT(bad.error().message, ContainsSubstring("camera"));
+}
+
+TEST_CASE("looking_through_a_camera_fills_the_window", "[camera]") {
+    namespace sg = balsa::scene_graph;
+    namespace vk = balsa::visualization::vulkan;
+    vk::MeshScene scene;
+    scene.update_aspect(2.0f);
+    auto &obj = scene.root().add_child("shot");
+    auto &camera = obj.emplace_feature<sg::Camera>();
+    camera.set_perspective(0.8f, 1.5f, 0.1f, 100.0f); // e.g. a glTF aspectRatio
+
+    scene.set_active_camera(&obj);
+    CHECK(camera.aspect() == 2.0f);
+    scene.update_aspect(0.5f);
+    CHECK(camera.aspect() == 0.5f);
+}
+
 TEST_CASE("gltf_load_errors", "[gltf]") {
     TempDir dir;
     dir.write("a.bin", "12345678");
