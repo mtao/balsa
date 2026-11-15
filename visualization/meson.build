@@ -143,6 +143,7 @@ visualization_sources = [
   'src/touch_gesture_tracker.cpp',
   'src/scene_graph/Object.cpp',
   'src/scene_graph/Camera.cpp',
+  'src/scene_graph/camera_frustum.cpp',
   'src/scene_graph/MeshRenderer.cpp',
   'src/ObjectKind.cpp',
   'src/scene_graph/DebugView.cpp',

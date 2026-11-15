@@ -11,6 +11,7 @@ geometry_test_sources = [
   'test_volume.cpp',
   'test_bounding_box.cpp',
   'test_simplicial_complex.cpp',
+  'test_frustum.cpp',
 ]
 
 

@@ -5,6 +5,7 @@
 #include <balsa/scene_graph/AttributeSemantic.hpp>
 #include <balsa/scene_graph/BasicShading.hpp>
 #include <balsa/scene_graph/Camera.hpp>
+#include <balsa/scene_graph/camera_frustum.hpp>
 #include <balsa/scene_graph/GeometryView.hpp>
 #include <balsa/scene_graph/ImageData.hpp>
 #include <balsa/scene_graph/MeshGeometry.hpp>
@@ -2451,6 +2452,52 @@ TEST_CASE("cameras_from_the_viewport", "[camera]") {
     same_lens(camera);
     CHECK(empty.translation() == sg::Vec3f{0.0f, 4.0f, 0.0f});
     CHECK(&scene.make_camera(empty) == &camera); // already one
+}
+
+TEST_CASE("camera_frustum_uses_world_pose_and_vulkan_depth", "[camera][frustum]") {
+    namespace sg = balsa::scene_graph;
+    namespace spatial = balsa::geometry::spatial;
+    sg::Object root("root");
+    root.set_translation(sg::Vec3f{0.0f, 0.0f, 3.0f});
+    auto &object = root.add_child("camera");
+    object.set_translation(sg::Vec3f{0.0f, 0.0f, 2.0f});
+    auto &camera = object.emplace_feature<sg::Camera>();
+    camera.set_perspective(std::numbers::pi_v<float> / 2.0f, 2.0f, 1.0f, 10.0f);
+
+    auto frustum = sg::camera_frustum(camera);
+    REQUIRE(frustum);
+    // The camera projection currently maps depth to [-1, 1], but Vulkan
+    // clips to [0, 1], so its effective near distance is 20/11, not 1.
+    CHECK(frustum->corners()[0](2) == Catch::Approx(5.0f - 20.0f / 11.0f));
+    CHECK(frustum->corners()[4](2) == Catch::Approx(-5.0f).margin(1e-4f));
+    const auto outline = sg::frustum_outline(*frustum);
+    CHECK(outline.edge_count() == 12);
+    const auto positions = outline.attribute_for(sg::semantics::position());
+    REQUIRE(positions);
+    CHECK(positions->count() == 8);
+    const auto values = positions->view<float, 3>();
+    REQUIRE(values);
+    CHECK((*values)[2, 0] == Catch::Approx(frustum->corners()[0](2)));
+    CHECK((*values)[2, 4] == Catch::Approx(frustum->corners()[4](2)));
+    const auto edges = outline.edge_indices();
+    CHECK(edges[0, 8] == 0);
+    CHECK(edges[1, 8] == 4);
+    auto box = spatial::AABB<float, 3>::from_point(std::array{0.0f, 0.0f, 4.0f});
+    CHECK_FALSE(frustum->intersects(box));
+    box = spatial::AABB<float, 3>::from_point(std::array{0.0f, 0.0f, 2.0f});
+    CHECK(frustum->intersects(box));
+
+    camera.set_orthographic(-2.0f, 2.0f, -1.0f, 1.0f, 1.0f, 9.0f);
+    frustum = sg::camera_frustum(camera);
+    REQUIRE(frustum);
+    CHECK(frustum->corners()[0](0) == Catch::Approx(-2.0f));
+    CHECK(frustum->corners()[0](2) == Catch::Approx(0.0f));
+    CHECK(frustum->corners()[4](2) == Catch::Approx(-4.0f));
+
+    camera.set_perspective(0.0f, 1.0f, 1.0f, 9.0f);
+    const auto invalid = sg::camera_frustum(camera);
+    REQUIRE_FALSE(invalid);
+    CHECK(invalid.error() == spatial::FrustumError::NonFiniteMatrix);
 }
 
 TEST_CASE("reset_view", "[camera]") {
