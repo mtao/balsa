@@ -118,8 +118,9 @@ auto kdop_geometry(const KDOP<T, SpatialDim, K, DirectionPolicy> &kdop)
         // the inverse also uses a closed-form formula, avoiding the heap
         // allocation that PLU requires for its permutation vector.
         double det = ::zipper::utils::determinant(A);
-        if (std::abs(det) > std::numeric_limits<double>::epsilon()) {
-            auto x = ::zipper::utils::inverse(A) * b;
+        const auto inverse = ::zipper::utils::inverse(A);
+        if (std::abs(det) > std::numeric_limits<double>::epsilon() && inverse) {
+            const auto x = (*inverse * b).eval();
 
             std::array<T, SpatialDim> point;
             for (int i = 0; i < SpatialDim; ++i)
