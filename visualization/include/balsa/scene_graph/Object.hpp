@@ -1,5 +1,6 @@
 #pragma once
 #include <cmath>
+#include <expected>
 #include <memory>
 #include <numbers>
 #include <string>
@@ -107,8 +108,10 @@ class Object {
     // transforms, from root down to (and including) this node.
     const AffineTransformf &world_transform() const;
     // Sets the local transform so world_transform() becomes xf (as
-    // set_from_transform, in the parent's space).
-    void set_world_transform(const AffineTransformf &xf);
+    // set_from_transform, in the parent's space). Fails without changing the
+    // object if the parent's world transform is not invertible.
+    [[nodiscard]] auto set_world_transform(const AffineTransformf &xf)
+        -> std::expected<void, TransformError>;
 
     // ── Hierarchy ───────────────────────────────────────────────────
 

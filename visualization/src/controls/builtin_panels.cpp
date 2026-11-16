@@ -8,6 +8,7 @@
 #include <utility>
 #include <variant>
 #include <vector>
+#include <spdlog/spdlog.h>
 
 #include "balsa/scene_graph/AttributeSemantic.hpp"
 #include "balsa/scene_graph/GeometryView.hpp"
@@ -692,7 +693,8 @@ auto camera_layout(const PanelContext &ctx) -> Layout {
     auto *obj = ctx.active_object;
     if (auto *scene = ctx.scene) {
         auto move = button_property("Move to Viewport", [scene, obj] {
-            obj->set_world_transform(scene->default_camera_object().world_transform());
+            const auto result = obj->set_world_transform(scene->default_camera_object().world_transform());
+            if (!result) spdlog::warn("Cannot move camera to viewport: {}", result.error().message);
         });
         move.tooltip = "Place the camera where the viewport is looking from";
         layout.add_property(std::move(move));
@@ -705,7 +707,10 @@ auto camera_layout(const PanelContext &ctx) -> Layout {
 auto viewport_layout(const PanelContext &ctx) -> Layout {
     Layout layout;
     auto *scene = ctx.scene;
-    auto add = button_property("New Camera from View", [scene] { scene->add_camera_from_view(); });
+    auto add = button_property("New Camera from View", [scene] {
+        const auto result = scene->add_camera_from_view();
+        if (!result) spdlog::warn("Cannot add camera from view: {}", result.error().message);
+    });
     add.tooltip = "Add a scene camera where the viewport is, with its lens";
     layout.add_property(std::move(add));
     auto *camera = &scene->default_camera_object();

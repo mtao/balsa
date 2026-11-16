@@ -5,6 +5,8 @@
 // limits).
 
 #include <generator>
+#include <expected>
+#include <functional>
 #include <vector>
 
 #include "balsa/scene_graph/Environment.hpp"
@@ -49,7 +51,8 @@ auto environment(Object &root) -> Environment &;
 // Gives obj a Light of shape's type and moves obj to world_pose (e.g. a
 // camera's, so the light covers what is in view).  Point and spot lights
 // start brighter, as they fall off with distance.
-auto place_light(Object &obj, Light::Shape shape, const AffineTransformf &world_pose)
-    -> Light &;
+// On failure, obj's transform and features are unchanged.
+[[nodiscard]] auto place_light(Object &obj, Light::Shape shape, const AffineTransformf &world_pose)
+    -> std::expected<std::reference_wrapper<Light>, TransformError>;
 
 } // namespace balsa::scene_graph

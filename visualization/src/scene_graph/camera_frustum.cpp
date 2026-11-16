@@ -4,20 +4,28 @@
 
 #include <array>
 #include <cstdint>
+#include <utility>
 
 namespace balsa::scene_graph {
 
 auto camera_frustum(const Camera &camera)
-    -> std::expected<geometry::spatial::Frustum<float>, geometry::spatial::FrustumError> {
+    -> std::expected<geometry::spatial::Frustum<float>, CameraFrustumError> {
     using Frustum = geometry::spatial::Frustum<float>;
-    const Frustum::Matrix4 world_to_clip = camera.projection_matrix() * camera.view_matrix();
-    return Frustum::from_clip_matrix(world_to_clip, geometry::spatial::ClipDepth::ZeroToOne);
+    const auto view = camera.view_matrix();
+    if (!view) return std::unexpected(CameraFrustumError{view.error()});
+    const Frustum::Matrix4 world_to_clip = camera.projection_matrix() * *view;
+    auto frustum = Frustum::from_clip_matrix(world_to_clip);
+    if (!frustum) return std::unexpected(CameraFrustumError{frustum.error()});
+    return std::move(*frustum);
 }
 
-auto frustum_outline(const geometry::spatial::Frustum<float> &frustum) -> MeshGeometry {
+auto frustum_outline(const geometry::spatial::Frustum<float> &frustum)
+    -> std::expected<MeshGeometry, geometry::spatial::FrustumError> {
+    const auto corners = frustum.corners();
+    if (!corners) return std::unexpected(corners.error());
     ::zipper::Matrix<float, 3, 8, false> positions;
-    for (std::size_t i = 0; i < frustum.corners().size(); ++i) {
-        positions.col(i) = frustum.corners()[i];
+    for (std::size_t i = 0; i < corners->size(); ++i) {
+        positions.col(i) = (*corners)[i];
     }
     constexpr std::array<uint32_t, 24> edges{
         0, 1, 1, 2, 2, 3, 3, 0,

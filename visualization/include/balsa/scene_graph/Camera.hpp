@@ -3,6 +3,7 @@
 #include "types.hpp"
 
 #include <cmath>
+#include <expected>
 
 namespace balsa::scene_graph {
 
@@ -20,15 +21,13 @@ namespace balsa::scene_graph {
 
 class Camera : public AbstractFeature {
   public:
-    enum class Projection { Perspective,
-                            Orthographic };
+    enum class Projection { Perspective, Orthographic };
 
     // Which axis the perspective field of view applies to.
     //   Vertical:    fov is the vertical angle (glTF / OpenGL convention).
     //   ShorterSide: fov spans the window's shorter side, so content that
     //                fits keeps fitting in both portrait and landscape.
-    enum class FovAxis { Vertical,
-                         ShorterSide };
+    enum class FovAxis { Vertical, ShorterSide };
 
     Camera() = default;
 
@@ -40,7 +39,12 @@ class Camera : public AbstractFeature {
     void set_perspective(float fov_y, float aspect, float near, float far);
 
     // Set an orthographic projection.
-    void set_orthographic(float left, float right, float bottom, float top, float near, float far);
+    void set_orthographic(float left,
+                          float right,
+                          float bottom,
+                          float top,
+                          float near,
+                          float far);
 
     void set_fov_axis(FovAxis axis);
 
@@ -50,8 +54,9 @@ class Camera : public AbstractFeature {
 
     // ── Derived matrices ────────────────────────────────────────────
 
-    // View matrix = inverse(object().world_transform()).
-    Mat4f view_matrix() const;
+    // World to camera-transformation. fails if transform is singular.
+    [[nodiscard]] auto view_matrix() const
+        -> std::expected<Mat4f, TransformError>;
 
     // The current projection matrix.
     const Mat4f &projection_matrix() const { return _projection; }
@@ -73,20 +78,22 @@ class Camera : public AbstractFeature {
     // Exposure compensation in EV stops: lit surfaces are scaled by
     // 2^exposure before display.
     float exposure = 0.0f;
-    [[nodiscard]] auto exposure_scale() const -> float { return std::exp2(exposure); }
+    [[nodiscard]] auto exposure_scale() const -> float {
+        return std::exp2(exposure);
+    }
 
   private:
     void recompute_perspective();
 
     Projection _projection_type = Projection::Perspective;
-    Mat4f _projection;// default-initialized (identity)
+    Mat4f _projection; // default-initialized (identity)
 
     // Cached perspective parameters.
-    float _fov_y = 0.7854f;// ~45 degrees
+    float _fov_y = 0.7854f; // ~45 degrees
     FovAxis _fov_axis = FovAxis::Vertical;
     float _aspect = 1.0f;
     float _near = 0.01f;
     float _far = 100.0f;
 };
 
-}// namespace balsa::scene_graph
+} // namespace balsa::scene_graph

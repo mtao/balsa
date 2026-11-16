@@ -41,14 +41,16 @@ auto resolve_lighting(const Object &root, const Camera &camera) -> ResolvedLight
     return lighting;
 }
 
-auto place_light(Object &obj, Light::Shape shape, const AffineTransformf &world_pose) -> Light & {
-    obj.set_world_transform(world_pose);
+auto place_light(Object &obj, Light::Shape shape, const AffineTransformf &world_pose)
+    -> std::expected<std::reference_wrapper<Light>, TransformError> {
+    auto placement = obj.set_world_transform(world_pose);
+    if (!placement) return std::unexpected(std::move(placement.error()));
     auto &light = obj.emplace_feature<Light>(shape);
     if (!std::holds_alternative<Light::Directional>(light.shape)) {
         // Candela: comparable to a directional light of 1 a few units away.
         light.intensity = 10.0f;
     }
-    return light;
+    return std::ref(light);
 }
 
 } // namespace balsa::scene_graph

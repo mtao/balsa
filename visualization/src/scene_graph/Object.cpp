@@ -122,8 +122,16 @@ void Object::set_from_transform(const AffineTransformf &xf) {
     invalidate();
 }
 
-void Object::set_world_transform(const AffineTransformf &xf) {
-    set_from_transform(_parent ? AffineTransformf(_parent->world_transform().inverse() * xf) : xf);
+auto Object::set_world_transform(const AffineTransformf &xf)
+    -> std::expected<void, TransformError> {
+    if (_parent) {
+        auto inverse = _parent->world_transform().inverse();
+        if (!inverse) return std::unexpected(std::move(inverse.error()));
+        set_from_transform(AffineTransformf(*inverse * xf));
+    } else {
+        set_from_transform(xf);
+    }
+    return {};
 }
 
 // ── Cached world state ──────────────────────────────────────────────

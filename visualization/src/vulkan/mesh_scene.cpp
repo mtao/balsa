@@ -274,23 +274,14 @@ void MeshScene::set_active_camera(scene_graph::Object *cam_obj) {
 void MeshScene::look_at(const scene_graph::Vec3f &eye,
                         const scene_graph::Vec3f &center,
                         const scene_graph::Vec3f &up) {
-    // The Camera derives view_matrix as inverse(world_transform).
-    // lookAt() returns a view matrix, so we set the camera Object's
-    // local transform to the *inverse* of the lookAt result, which
-    // is the camera's world-space pose.
-    //
-    // However, since the camera is a direct child of root (which has
-    // identity transform), local_transform == world_transform.  So:
-    //   view = lookAt(eye, center, up)
-    //   camera.local_transform = inverse(view)
-    //
-    // But Camera::view_matrix() already returns inverse(world_transform),
-    // so setting local_transform = inverse(lookAt(...)) gives us
-    // view_matrix() == lookAt(...).  That's correct.
     auto view = ::zipper::transform::look_at(eye, center, up);
     auto inv_view = view.inverse();
+    if (!inv_view) {
+        logger()->warn("Cannot set viewport camera: {}", inv_view.error().message);
+        return;
+    }
     _default_camera_object->set_from_transform(
-      scene_graph::AffineTransformf{ inv_view.to_matrix() });
+      scene_graph::AffineTransformf{ inv_view->to_matrix() });
 }
 
 void MeshScene::set_perspective(float fov_y, float aspect, float near, float far) {
@@ -322,19 +313,29 @@ scene_graph::Camera &MeshScene::make_camera(scene_graph::Object &obj) {
     return camera;
 }
 
-scene_graph::Object &MeshScene::add_camera_from_view(scene_graph::Object *parent) {
+auto MeshScene::add_camera_from_view(scene_graph::Object *parent)
+    -> std::expected<scene_graph::Object *, scene_graph::TransformError> {
     auto &obj = (parent ? *parent : _scene_root).add_child("Camera");
-    obj.set_world_transform(_viewport.world_transform());
+    auto placement = obj.set_world_transform(_viewport.world_transform());
+    if (!placement) {
+        auto removed = obj.detach();
+        return std::unexpected(std::move(placement.error()));
+    }
     make_camera(obj);
-    return obj;
+    return &obj;
 }
 
-scene_graph::Object &MeshScene::add_light(scene_graph::Light::Shape shape,
-                                          scene_graph::Object *parent) {
+auto MeshScene::add_light(scene_graph::Light::Shape shape,
+                          scene_graph::Object *parent)
+    -> std::expected<scene_graph::Object *, scene_graph::TransformError> {
     if (!parent) parent = &light_collection();
     auto &obj = parent->add_child(std::format("{} Light", scene_graph::Light::name(shape)));
-    scene_graph::place_light(obj, shape, _active_camera_object->world_transform());
-    return obj;
+    auto light = scene_graph::place_light(obj, shape, _active_camera_object->world_transform());
+    if (!light) {
+        auto removed = obj.detach();
+        return std::unexpected(std::move(light.error()));
+    }
+    return &obj;
 }
 
 }// namespace balsa::visualization::vulkan

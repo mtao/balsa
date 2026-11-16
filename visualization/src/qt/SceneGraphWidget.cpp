@@ -19,6 +19,7 @@
 #include <QMouseEvent>
 #include <QPushButton>
 #include <QTreeView>
+#include <spdlog/spdlog.h>
 
 namespace balsa::visualization::qt {
 
@@ -204,9 +205,14 @@ void SceneGraphWidget::on_add_light(sg::Light::Shape shape, sg::Object *parent_o
     auto *child = _model->add_child(parent_obj, std::format("{} Light", sg::Light::name(shape)));
     if (child) {
         // At the active camera, so it lights what is in view.
-        sg::place_light(*child, shape,
-                        _scene ? _scene->active_camera_object().world_transform()
-                               : child->world_transform());
+        const auto light = sg::place_light(*child, shape,
+                                           _scene ? _scene->active_camera_object().world_transform()
+                                                  : child->world_transform());
+        if (!light) {
+            spdlog::warn("Cannot add light: {}", light.error().message);
+            _model->remove_object(child);
+            return;
+        }
         select_object(child);
     }
     Q_EMIT scene_changed();

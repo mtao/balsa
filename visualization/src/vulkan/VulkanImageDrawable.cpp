@@ -84,7 +84,7 @@ auto VulkanImageDrawable::draw(const scene_graph::Camera &cam, Film &film)
     if (!_texture.is_valid()) return;
 
     // Upload UBOs for this frame.
-    update_ubos(cam, film);
+    if (!update_ubos(cam, film)) return;
 
     // Record draw commands.
     record_draw_commands(film);
@@ -167,8 +167,8 @@ auto VulkanImageDrawable::sync_from_image_data(Film &film) -> void {
 // ── Private: UBO update ─────────────────────────────────────────────
 
 auto VulkanImageDrawable::update_ubos(const scene_graph::Camera &cam,
-                                      Film &film) -> void {
-    if (!_initialized) return;
+                                      Film &film) -> bool {
+    if (!_initialized) return false;
 
     const int fi = film.current_frame();
 
@@ -180,8 +180,13 @@ auto VulkanImageDrawable::update_ubos(const scene_graph::Camera &cam,
         // Compute MVP from camera + object world transform.
         auto model = object().world_transform().to_matrix();
         auto view = cam.view_matrix();
+        if (!view) {
+            spdlog::debug("Skipping image '{}': invalid camera transform: {}",
+                          object().name, view.error().message);
+            return false;
+        }
         auto projection = cam.projection_matrix();
-        transform.mvp = (projection * view * model).eval();
+        transform.mvp = projection * *view * model;
     }
     _transform_ubos[fi].upload(&transform, sizeof(ImageTransformUBO));
 
@@ -203,6 +208,7 @@ auto VulkanImageDrawable::update_ubos(const scene_graph::Camera &cam,
                           (img_h > 0.0f) ? 1.0f / img_h : 0.0f };
 
     _params_ubos[fi].upload(&params, sizeof(ImageParamsUBO));
+    return true;
 }
 
 // ── Private: draw commands ──────────────────────────────────────────

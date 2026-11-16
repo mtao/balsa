@@ -78,7 +78,7 @@ class VulkanImageDrawable : public VulkanDrawable {
     auto sync_from_image_data(Film &film) -> void;
 
     // Upload TransformUBO (MVP) and ImageParamsUBO (tone mapping).
-    auto update_ubos(const scene_graph::Camera &cam, Film &film) -> void;
+    auto update_ubos(const scene_graph::Camera &cam, Film &film) -> bool;
 
     // Issue fullscreen quad draw commands.
     auto record_draw_commands(Film &film) -> void;

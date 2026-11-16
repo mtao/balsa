@@ -198,11 +198,14 @@ class MeshScene : public SceneBase {
     // of view and axis, clipping and exposure.  obj keeps its transform.
     scene_graph::Camera &make_camera(scene_graph::Object &obj);
     // A new camera under parent (the root by default) at the viewport's
-    // pose, with its lens.
-    scene_graph::Object &add_camera_from_view(scene_graph::Object *parent = nullptr);
+    // pose, with its lens. On placement failure, the scene is unchanged.
+    [[nodiscard]] auto add_camera_from_view(scene_graph::Object *parent = nullptr)
+        -> std::expected<scene_graph::Object *, scene_graph::TransformError>;
 
-    scene_graph::Object &add_light(scene_graph::Light::Shape shape,
-                                   scene_graph::Object *parent = nullptr);
+    // On placement failure, the scene is unchanged.
+    [[nodiscard]] auto add_light(scene_graph::Light::Shape shape,
+                                 scene_graph::Object *parent = nullptr)
+        -> std::expected<scene_graph::Object *, scene_graph::TransformError>;
 
   private:
     // Scene graph

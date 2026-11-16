@@ -83,7 +83,8 @@ class VulkanMeshDrawable : public VulkanDrawable {
 
     // Draw this mesh with the given camera.  Re-uploads buffers if the
     // geometry or shading changed, updates UBOs with the camera's view/projection and the
-    // Object's world transform, then issues Vulkan draw commands.
+    // Object's world transform, then issues Vulkan draw commands. A singular
+    // camera or model transform is not drawn.
     void draw(const scene_graph::Camera &cam, Film &film) override;
 
     // ── Scene lighting ──────────────────────────────────────────────
@@ -111,7 +112,7 @@ class VulkanMeshDrawable : public VulkanDrawable {
                      const scene_graph::MeshRenderLayer &layer) -> MeshBuffers *;
 
     // Upload the frame's TransformUBO and SceneLightingUBO.
-    void update_scene_ubos(const scene_graph::Camera &cam, Film &film);
+    auto update_scene_ubos(const scene_graph::Camera &cam, Film &film) -> bool;
 
     // Record each enabled layer's draw: its program's pipeline, its vertex
     // streams, and its material at the layer slot's offset.

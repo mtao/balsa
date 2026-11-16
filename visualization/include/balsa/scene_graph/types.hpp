@@ -18,6 +18,7 @@
 #include <zipper/transform/Scaling.hpp>
 #include <zipper/transform/model.hpp>
 #include <zipper/transform/quaternion_transform.hpp>
+#include <zipper/utils/solver/error.hpp>
 
 namespace balsa::scene_graph {
 
@@ -42,5 +43,6 @@ using Scaling3f = ::zipper::transform::Scaling<float, 3>;
 
 // ── Quaternion ─────────────────────────────────────────────────────
 using Quaternionf = ::zipper::Quaternion<float>;
+using TransformError = ::zipper::utils::solver::SolverError;
 
 }// namespace balsa::scene_graph

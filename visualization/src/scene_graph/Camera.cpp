@@ -52,8 +52,10 @@ void Camera::update_aspect(float aspect) {
 
 // ── Derived matrices ────────────────────────────────────────────────
 
-Mat4f Camera::view_matrix() const {
-    return object().world_transform().inverse().to_matrix();
+auto Camera::view_matrix() const -> std::expected<Mat4f, TransformError> {
+    const auto inverse = object().world_transform().inverse();
+    if (!inverse) return std::unexpected(inverse.error());
+    return Mat4f(inverse->to_matrix());
 }
 
 // ── Private ─────────────────────────────────────────────────────────

@@ -110,7 +110,7 @@ void VulkanMeshDrawable::release() {
 void VulkanMeshDrawable::draw(const scene_graph::Camera &cam, Film &film) {
     if (!_initialized) return;
     if (!object().visible_in_hierarchy()) return;
-    update_scene_ubos(cam, film);
+    if (!update_scene_ubos(cam, film)) return;
     record_draw_commands(film);
 }
 
@@ -163,16 +163,28 @@ auto VulkanMeshDrawable::buffers_for(Film &film,
 
 // ── Private: set 0 ──────────────────────────────────────────────────
 
-void VulkanMeshDrawable::update_scene_ubos(const scene_graph::Camera &cam, Film &film) {
+auto VulkanMeshDrawable::update_scene_ubos(const scene_graph::Camera &cam, Film &film) -> bool {
     auto &frame = _frames[static_cast<std::size_t>(film.current_frame())];
 
     const auto model = object().world_transform();
+    const auto view = cam.view_matrix();
+    if (!view) {
+        logger()->debug("Skipping mesh '{}': invalid camera transform: {}", object().name,
+                        view.error().message);
+        return false;
+    }
+    const auto inverse_model = model.inverse();
+    if (!inverse_model) {
+        logger()->debug("Skipping mesh '{}': invalid model transform: {}", object().name,
+                        inverse_model.error().message);
+        return false;
+    }
     const auto camera_position = cam.object().world_transform().translation();
     TransformUBO transform;
     transform.model = model.to_matrix();
-    transform.view = cam.view_matrix();
+    transform.view = *view;
     transform.projection = cam.projection_matrix();
-    transform.normal_matrix = model.inverse().to_matrix().transpose().eval();
+    transform.normal_matrix = inverse_model->to_matrix().transpose();
     transform.camera_pos = scene_graph::Vec4f{static_cast<float>(camera_position(0)),
                                               static_cast<float>(camera_position(1)),
                                               static_cast<float>(camera_position(2)), 0.0f};
@@ -195,6 +207,7 @@ void VulkanMeshDrawable::update_scene_ubos(const scene_graph::Camera &cam, Film 
         slot = pack(light);
     }
     frame.lighting.upload(&lighting, sizeof(SceneLightingUBO));
+    return true;
 }
 
 // ── Private: set 1 ──────────────────────────────────────────────────

@@ -24,6 +24,7 @@
 #include <zipper/storage/layout_types.hpp>
 #include <zipper/transform/common.hpp>
 #include <zipper/transform/model.hpp>
+#include <zipper/transform/projection.hpp>
 #include <zipper/transform/quaternion_transform.hpp>
 
 #include <algorithm>
@@ -2301,7 +2302,9 @@ TEST_CASE("controls_lighting_panels", "[controls][lighting]") {
     CHECK(scene.environment().ambient_intensity == 0.5f);
 
     // A selected light is edited in the Object tab.
-    auto &lamp = scene.add_light(sg::Light::Point{});
+    auto added_lamp = scene.add_light(sg::Light::Point{});
+    REQUIRE(added_lamp);
+    auto &lamp = **added_lamp;
     auto &light = *lamp.find_feature<sg::Light>();
     const ctl::PanelContext selected{&scene, &lamp};
     const auto object_panels = ctl::available_panels(selected, "object");
@@ -2441,7 +2444,9 @@ TEST_CASE("cameras_from_the_viewport", "[camera]") {
 
     auto &rig = scene.root().add_child("rig");
     rig.set_translation(sg::Vec3f{5.0f, 0.0f, 0.0f});
-    auto &child = scene.add_camera_from_view(&rig);
+    auto added_child = scene.add_camera_from_view(&rig);
+    REQUIRE(added_child);
+    auto &child = **added_child;
     CHECK(child.parent() == &rig);
     same_pose(child);
 
@@ -2466,20 +2471,23 @@ TEST_CASE("camera_frustum_uses_world_pose_and_vulkan_depth", "[camera][frustum]"
 
     auto frustum = sg::camera_frustum(camera);
     REQUIRE(frustum);
+    auto corners = frustum->corners();
+    REQUIRE(corners);
     // The camera projection currently maps depth to [-1, 1], but Vulkan
     // clips to [0, 1], so its effective near distance is 20/11, not 1.
-    CHECK(frustum->corners()[0](2) == Catch::Approx(5.0f - 20.0f / 11.0f));
-    CHECK(frustum->corners()[4](2) == Catch::Approx(-5.0f).margin(1e-4f));
+    CHECK((*corners)[0](2) == Catch::Approx(5.0f - 20.0f / 11.0f));
+    CHECK((*corners)[4](2) == Catch::Approx(-5.0f).margin(1e-4f));
     const auto outline = sg::frustum_outline(*frustum);
-    CHECK(outline.edge_count() == 12);
-    const auto positions = outline.attribute_for(sg::semantics::position());
+    REQUIRE(outline);
+    CHECK(outline->edge_count() == 12);
+    const auto positions = outline->attribute_for(sg::semantics::position());
     REQUIRE(positions);
     CHECK(positions->count() == 8);
     const auto values = positions->view<float, 3>();
     REQUIRE(values);
-    CHECK((*values)[2, 0] == Catch::Approx(frustum->corners()[0](2)));
-    CHECK((*values)[2, 4] == Catch::Approx(frustum->corners()[4](2)));
-    const auto edges = outline.edge_indices();
+    CHECK((*values)[2, 0] == Catch::Approx((*corners)[0](2)));
+    CHECK((*values)[2, 4] == Catch::Approx((*corners)[4](2)));
+    const auto edges = outline->edge_indices();
     CHECK(edges[0, 8] == 0);
     CHECK(edges[1, 8] == 4);
     auto box = spatial::AABB<float, 3>::from_point(std::array{0.0f, 0.0f, 4.0f});
@@ -2490,14 +2498,56 @@ TEST_CASE("camera_frustum_uses_world_pose_and_vulkan_depth", "[camera][frustum]"
     camera.set_orthographic(-2.0f, 2.0f, -1.0f, 1.0f, 1.0f, 9.0f);
     frustum = sg::camera_frustum(camera);
     REQUIRE(frustum);
-    CHECK(frustum->corners()[0](0) == Catch::Approx(-2.0f));
-    CHECK(frustum->corners()[0](2) == Catch::Approx(0.0f));
-    CHECK(frustum->corners()[4](2) == Catch::Approx(-4.0f));
+    corners = frustum->corners();
+    REQUIRE(corners);
+    CHECK((*corners)[0](0) == Catch::Approx(-2.0f));
+    CHECK((*corners)[0](2) == Catch::Approx(0.0f));
+    CHECK((*corners)[4](2) == Catch::Approx(-4.0f));
 
     camera.set_perspective(0.0f, 1.0f, 1.0f, 9.0f);
     const auto invalid = sg::camera_frustum(camera);
     REQUIRE_FALSE(invalid);
-    CHECK(invalid.error() == spatial::FrustumError::NonFiniteMatrix);
+    REQUIRE(std::holds_alternative<spatial::FrustumError>(invalid.error()));
+    CHECK(std::get<spatial::FrustumError>(invalid.error()) == spatial::FrustumError::NonFiniteMatrix);
+
+    const auto infinite = ::zipper::transform::infinite_perspective(1.0f, 1.0f, 1.0f);
+    const auto infinite_frustum = spatial::Frustum<float>::from_clip_matrix(infinite.to_matrix());
+    REQUIRE(infinite_frustum);
+    const auto infinite_outline = sg::frustum_outline(*infinite_frustum);
+    REQUIRE_FALSE(infinite_outline);
+    CHECK(infinite_outline.error() == spatial::FrustumError::InfiniteCorner);
+}
+
+TEST_CASE("singular_transforms_report_errors", "[scene_graph][camera][lighting]") {
+    namespace sg = balsa::scene_graph;
+    namespace vk = balsa::visualization::vulkan;
+    vk::MeshScene scene;
+    auto &parent = scene.root().add_child("singular parent");
+    parent.set_uniform_scale(0.0f);
+    auto &child = parent.add_child("child");
+    child.set_translation(sg::Vec3f{1.0f, 2.0f, 3.0f});
+
+    const auto placement = child.set_world_transform(sg::AffineTransformf{});
+    REQUIRE_FALSE(placement);
+    CHECK(placement.error().kind == sg::TransformError::Kind::breakdown);
+    CHECK(child.translation() == sg::Vec3f{1.0f, 2.0f, 3.0f});
+
+    const auto light = sg::place_light(child, sg::Light::Point{}, sg::AffineTransformf{});
+    REQUIRE_FALSE(light);
+    CHECK(child.find_feature<sg::Light>() == nullptr);
+    const auto children_before = parent.children_count();
+    CHECK_FALSE(scene.add_light(sg::Light::Point{}, &parent));
+    CHECK_FALSE(scene.add_camera_from_view(&parent));
+    CHECK(parent.children_count() == children_before);
+
+    auto &camera = child.emplace_feature<sg::Camera>();
+    const auto view = camera.view_matrix();
+    REQUIRE_FALSE(view);
+    CHECK(view.error().kind == sg::TransformError::Kind::breakdown);
+    const auto frustum = sg::camera_frustum(camera);
+    REQUIRE_FALSE(frustum);
+    REQUIRE(std::holds_alternative<sg::TransformError>(frustum.error()));
+    CHECK(std::get<sg::TransformError>(frustum.error()).kind == sg::TransformError::Kind::breakdown);
 }
 
 TEST_CASE("reset_view", "[camera]") {
@@ -2749,7 +2799,9 @@ TEST_CASE("scene_graph_lighting", "[scene_graph][lighting]") {
     parent.set_translation(sg::Vec3f{-1.0f, 0.0f, 0.0f});
     auto &lamp = parent.add_child("lamp");
     camera_object.set_rotation_euler(sg::Vec3f{0.0f, 90.0f, 0.0f});
-    auto &light = sg::place_light(lamp, sg::Light::Spot{}, camera_object.world_transform());
+    auto placed = sg::place_light(lamp, sg::Light::Spot{}, camera_object.world_transform());
+    REQUIRE(placed);
+    auto &light = placed->get();
     CHECK(light.intensity == 10.0f);
     CHECK(std::ranges::distance(sg::lights(root)) == 1);
 
@@ -2803,11 +2855,15 @@ TEST_CASE("mesh_scene_lighting", "[scene_graph][lighting]") {
 
     // New lights go to the collection unless given a parent; they start
     // at the camera, shining along the view.
-    auto &obj = scene.add_light(sg::Light::Spot{});
+    auto added = scene.add_light(sg::Light::Spot{});
+    REQUIRE(added);
+    auto &obj = **added;
     CHECK(obj.name == "Spot Light");
     CHECK(obj.parent() == &collection);
     auto &lamp_base = scene.root().add_child("lamp base");
-    CHECK(scene.add_light(sg::Light::Point{}, &lamp_base).parent() == &lamp_base);
+    auto added_point = scene.add_light(sg::Light::Point{}, &lamp_base);
+    REQUIRE(added_point);
+    CHECK((*added_point)->parent() == &lamp_base);
     const auto resolved = lighting();
     REQUIRE(resolved.lights.size() == 3);
     const auto spot = std::ranges::find(resolved.lights, &obj, [](const sg::ResolvedLight &l) {

@@ -14,6 +14,7 @@
 #include <cstring>
 #include <imgui.h>
 #include <string>
+#include <spdlog/spdlog.h>
 
 namespace balsa::visualization::vulkan::imgui {
 
@@ -206,8 +207,13 @@ static bool draw_object_node(scene_graph::Object &obj,
         if (ImGui::BeginMenu("Add Child (Light)")) {
             for (const auto &shape : scene_graph::Light::shapes()) {
                 if (ImGui::MenuItem(std::string(scene_graph::Light::name(shape)).c_str())) {
-                    state.selected_object = &scene.add_light(shape, &obj);
-                    changed = true;
+                    const auto light = scene.add_light(shape, &obj);
+                    if (light) {
+                        state.selected_object = *light;
+                        changed = true;
+                    } else {
+                        spdlog::warn("Cannot add light: {}", light.error().message);
+                    }
                 }
             }
             ImGui::EndMenu();
@@ -311,8 +317,13 @@ bool draw_scene_tree(MeshScene &scene, MeshPanelState &state) {
         if (ImGui::BeginPopup("add_light")) {
             for (const auto &shape : scene_graph::Light::shapes()) {
                 if (ImGui::MenuItem(std::string(scene_graph::Light::name(shape)).c_str())) {
-                    state.selected_object = &scene.add_light(shape);
-                    changed = true;
+                    const auto light = scene.add_light(shape);
+                    if (light) {
+                        state.selected_object = *light;
+                        changed = true;
+                    } else {
+                        spdlog::warn("Cannot add light: {}", light.error().message);
+                    }
                 }
             }
             ImGui::EndPopup();
