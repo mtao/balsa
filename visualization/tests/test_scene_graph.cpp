@@ -2473,9 +2473,7 @@ TEST_CASE("camera_frustum_uses_world_pose_and_vulkan_depth", "[camera][frustum]"
     REQUIRE(frustum);
     auto corners = frustum->corners();
     REQUIRE(corners);
-    // The camera projection currently maps depth to [-1, 1], but Vulkan
-    // clips to [0, 1], so its effective near distance is 20/11, not 1.
-    CHECK((*corners)[0](2) == Catch::Approx(5.0f - 20.0f / 11.0f));
+    CHECK((*corners)[0](2) == Catch::Approx(4.0f));
     CHECK((*corners)[4](2) == Catch::Approx(-5.0f).margin(1e-4f));
     const auto outline = sg::frustum_outline(*frustum);
     REQUIRE(outline);
@@ -2490,8 +2488,10 @@ TEST_CASE("camera_frustum_uses_world_pose_and_vulkan_depth", "[camera][frustum]"
     const auto edges = outline->edge_indices();
     CHECK(edges[0, 8] == 0);
     CHECK(edges[1, 8] == 4);
-    auto box = spatial::AABB<float, 3>::from_point(std::array{0.0f, 0.0f, 4.0f});
+    auto box = spatial::AABB<float, 3>::from_point(std::array{0.0f, 0.0f, 4.5f});
     CHECK_FALSE(frustum->intersects(box));
+    box = spatial::AABB<float, 3>::from_point(std::array{0.0f, 0.0f, 3.5f});
+    CHECK(frustum->intersects(box));
     box = spatial::AABB<float, 3>::from_point(std::array{0.0f, 0.0f, 2.0f});
     CHECK(frustum->intersects(box));
 
@@ -2501,8 +2501,10 @@ TEST_CASE("camera_frustum_uses_world_pose_and_vulkan_depth", "[camera][frustum]"
     corners = frustum->corners();
     REQUIRE(corners);
     CHECK((*corners)[0](0) == Catch::Approx(-2.0f));
-    CHECK((*corners)[0](2) == Catch::Approx(0.0f));
+    CHECK((*corners)[0](2) == Catch::Approx(4.0f));
     CHECK((*corners)[4](2) == Catch::Approx(-4.0f));
+    box = spatial::AABB<float, 3>::from_point(std::array{0.0f, 0.0f, 3.5f});
+    CHECK(frustum->intersects(box));
 
     camera.set_perspective(0.0f, 1.0f, 1.0f, 9.0f);
     const auto invalid = sg::camera_frustum(camera);

@@ -22,7 +22,8 @@ void Camera::set_orthographic(float left, float right, float bottom, float top, 
     _projection_type = Projection::Orthographic;
     _near = near;
     _far = far;
-    auto p = ::zipper::transform::ortho(left, right, bottom, top, near, far);
+    auto p = ::zipper::transform::clip_depth_zero_to_one(
+        ::zipper::transform::ortho(left, right, bottom, top, near, far));
     // Vulkan clip space: Y inverted vs OpenGL.
     p(1, 1) *= -1.0f;
     _projection = p;
@@ -61,7 +62,8 @@ auto Camera::view_matrix() const -> std::expected<Mat4f, TransformError> {
 // ── Private ─────────────────────────────────────────────────────────
 
 void Camera::recompute_perspective() {
-    auto p = ::zipper::transform::perspective(vertical_fov(), _aspect, _near, _far);
+    auto p = ::zipper::transform::clip_depth_zero_to_one(
+        ::zipper::transform::perspective(vertical_fov(), _aspect, _near, _far));
     // Vulkan clip space: Y inverted vs OpenGL.
     p(1, 1) *= -1.0f;
     _projection = p;

@@ -58,7 +58,7 @@ class Camera : public AbstractFeature {
     [[nodiscard]] auto view_matrix() const
         -> std::expected<Mat4f, TransformError>;
 
-    // The current projection matrix.
+    // The current projection matrix, with Vulkan Y and [0, 1] depth.
     const Mat4f &projection_matrix() const { return _projection; }
 
     // ── Accessors ───────────────────────────────────────────────────
