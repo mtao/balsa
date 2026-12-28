@@ -1,6 +1,8 @@
 project('balsa', 'cpp',
   version : '0.1',
-  default_options : ['warning_level=3', 'cpp_std=c++26,vc++latest'])
+  meson_version : '>=1.3.0',
+  default_options : ['warning_level=3', 'cpp_std=c++26,vc++latest',
+                     'fmt:default_library=static'])
 
 cc = meson.get_compiler('cpp')
 dl_lib = cc.find_library('dl', required: false)
@@ -46,6 +48,20 @@ if get_option('openvdb')
   openvdb_dep = declare_dependency(
     dependencies: [_openvdb_lib, _tbb_dep],
   )
+endif
+
+# Resolve the installed viewer's libraries relative to the executable, and
+# resolve each library's dependencies relative to the library itself.
+install_libraries = get_option('install_libraries')
+static_libraries = get_option('default_library') == 'static'
+balsa_library_rpath = ''
+viewer_install_rpath = ''
+if install_libraries and not static_libraries and host_machine.system() != 'windows'
+  balsa_library_rpath = host_machine.system() == 'darwin' ? '@loader_path' : '$ORIGIN'
+  fs = import('fs')
+  prefix = get_option('prefix')
+  viewer_install_rpath = balsa_library_rpath / fs.relative_to(
+    prefix / get_option('libdir'), prefix / get_option('bindir'))
 endif
 
 # For balsa's own Qt code only (never in a dependency's compile_args):

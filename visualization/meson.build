@@ -43,8 +43,7 @@ endif
 
 # Shader source files are part of the dependency contract, so a binary system
 # package cannot satisfy it. Always use the pinned source subproject.
-colormap_proj = subproject('colormap_shaders')
-colormap_shaders_dep = colormap_proj.get_variable('colormap_shaders_dep')
+subproject('colormap_shaders')
 colormap_shader_dir = meson.current_source_dir() / '..' / 'subprojects' / 'colormap_shaders' / 'shaders' / 'glsl'
 
 embed_probe = '''
@@ -80,6 +79,7 @@ if get_option('imgui')
   imgui_dep = dependency(
     'imgui',
     default_options: [
+      'default_library=static',
       'dx9=disabled',
       'dx10=disabled',
       'dx11=disabled',
@@ -111,7 +111,7 @@ if get_option('imgui')
 endif
 
 # Public deps: propagated to consumers via declare_dependency().
-visualization_public_deps = [vulkan_dep, shaderc_dep, dl_lib, colormap_shaders_dep]
+visualization_public_deps = [vulkan_dep, shaderc_dep, dl_lib]
 # Private deps: used only for building the library (not propagated).
 visualization_private_deps = [vma_dep]
 
@@ -275,9 +275,10 @@ include_dir = [include_directories('include')]
 visualization_lib = library('balsaVisualization', visualization_sources,
   dependencies: visualization_public_deps + visualization_private_deps,
   include_directories: include_dir + imgui_backend_inc,
-  cpp_args: embed_args + visualization_public_args + visualization_private_args)
+  cpp_args: embed_args + visualization_public_args + visualization_private_args,
+  install: install_libraries, install_rpath: balsa_library_rpath)
 
-# For consumers: propagate public deps (including imgui shared library).
+# For consumers: propagate public dependencies, including ImGui when enabled.
 visualization_dep = declare_dependency(link_with: visualization_lib, dependencies: visualization_public_deps, include_directories: include_dir, compile_args: visualization_public_args)
 meson.override_dependency('balsaVisualization', visualization_dep)
 

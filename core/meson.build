@@ -71,7 +71,9 @@ endif
 ada_dep = dependency('ada')
 simdutf_dep = dependency('simdutf')
 
-core_lib = library('balsaCore', core_sources, include_directories: include_dir, dependencies: core_required_deps + [ada_dep, simdutf_dep], cpp_args: qt_private_args)
+core_lib = library('balsaCore', core_sources, include_directories: include_dir,
+  dependencies: core_required_deps + [ada_dep, simdutf_dep], cpp_args: qt_private_args,
+  install: install_libraries, install_rpath: balsa_library_rpath)
 
 core_dep = declare_dependency(link_with: core_lib, dependencies: core_required_deps, include_directories: include_dir, compile_args: core_compile_args)
 meson.override_dependency('balsaCore', core_dep)

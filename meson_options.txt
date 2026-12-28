@@ -1,5 +1,6 @@
 option('testing', type: 'boolean', value: true, description: 'enable unit testing')
 option('examples', type: 'boolean', value: true, description: 'enable example targets')
+option('install_libraries', type: 'boolean', value: true, description: 'Install Balsa libraries')
 
 option('embree', type: 'boolean', value: false, description: 'Use embree')
 option('openvdb', type : 'boolean', value : false, description : 'Build openvdb stuff')

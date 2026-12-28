@@ -53,11 +53,14 @@ geometry_sources += 'src/point_cloud/write_xyz.cpp'
 geometry_sources += 'src/point_cloud/extxyz.cpp'
 
 geometry_required_deps += core_dep
-geometry_required_deps += dependency('mshio', default_options: ['examples=false', 'testing=false'])
+geometry_required_deps += dependency('mshio',
+  default_options: ['default_library=static', 'examples=false', 'testing=false'])
 
 include_dir = [include_directories('include')]
 
-geometry_lib = library('balsaGeometry', geometry_sources, include_directories: include_dir, dependencies: geometry_required_deps)
+geometry_lib = library('balsaGeometry', geometry_sources, include_directories: include_dir,
+  dependencies: geometry_required_deps,
+  install: install_libraries, install_rpath: balsa_library_rpath)
 geometry_dep = declare_dependency(link_with: geometry_lib, dependencies: geometry_required_deps, include_directories: include_dir)
 meson.override_dependency('balsaGeometry', geometry_dep)
 

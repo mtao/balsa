@@ -37,5 +37,7 @@ if get_option('qt')
   endif
   executable('mesh_viewer_qt', 'mesh_viewer_qt.cpp',
     dependencies: mesh_viewer_qt_deps,
-    cpp_args: mesh_viewer_qt_args)
+    cpp_args: mesh_viewer_qt_args,
+    install: install_libraries or static_libraries,
+    install_rpath: viewer_install_rpath)
 endif
